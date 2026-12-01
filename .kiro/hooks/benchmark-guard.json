@@ -1,0 +1,6 @@
+{
+  "name": "benchmark-guard",
+  "description": "Spec section 11: when a classifier file changes, run the accuracy benchmark. The bench compares against tests/benchmark/baseline.json and fails if any class's accepted accuracy dropped by more than 2 points.",
+  "when": { "type": "fileEdited", "patterns": ["src/lib/classify/**", "src/data/gallery.ts", "src/lib/avatar/poses.ts"] },
+  "then": { "type": "runCommand", "command": "npm run bench" }
+}

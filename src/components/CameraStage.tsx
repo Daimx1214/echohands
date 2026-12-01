@@ -1,0 +1,101 @@
+import { useEffect, useRef } from 'react';
+import { Hand, LoaderCircle, SunDim, VideoOff } from 'lucide-react';
+import type { HandTracking } from '../hooks/useHandTracking';
+import { HAND_CONNECTIONS } from '../lib/vision/types';
+
+interface CameraStageProps {
+  tracking: HandTracking;
+  showSkeleton: boolean;
+}
+
+/**
+ * Spec 4.7: 4:3 on mobile / 16:9 on desktop, mirrored video, canvas overlay
+ * with landmarks in the overlay colour and 2px bones, and a corner chip:
+ * 'Hand found' / 'No hand' / 'Low light'.
+ */
+export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const { videoRef, handsRef, status, loadProgress, handPresent, qualityIssue } = tracking;
+
+  // Draw the skeleton from the per-frame ref — no React re-render per frame.
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (!canvas || !video || video.videoWidth === 0) return;
+      if (canvas.width !== video.videoWidth) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!showSkeleton) return;
+      const overlay =
+        getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim() ||
+        '#F2B84B';
+      ctx.strokeStyle = overlay;
+      ctx.fillStyle = overlay;
+      ctx.lineWidth = Math.max(2, canvas.width / 320);
+      for (const hand of handsRef.current) {
+        for (const [a, b] of HAND_CONNECTIONS) {
+          const pa = hand.lm[a]!;
+          const pb = hand.lm[b]!;
+          ctx.beginPath();
+          ctx.moveTo(pa.x * canvas.width, pa.y * canvas.height);
+          ctx.lineTo(pb.x * canvas.width, pb.y * canvas.height);
+          ctx.stroke();
+        }
+        for (const p of hand.lm) {
+          ctx.beginPath();
+          ctx.arc(p.x * canvas.width, p.y * canvas.height, ctx.lineWidth * 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [handsRef, videoRef, showSkeleton]);
+
+  const chip = (() => {
+    if (status === 'loading') {
+      return {
+        icon: <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" strokeWidth={1.75} />,
+        text: `Loading models ${loadProgress}%`,
+      };
+    }
+    if (status === 'denied' || status === 'error' || status === 'unsupported') {
+      return { icon: <VideoOff aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Camera off' };
+    }
+    if (qualityIssue === 'low-light' || qualityIssue === 'too-dark') {
+      return { icon: <SunDim aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Low light' };
+    }
+    if (handPresent) {
+      return { icon: <Hand aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Hand found' };
+    }
+    return { icon: <Hand aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'No hand' };
+  })();
+
+  return (
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-card border border-line bg-ink lg:aspect-video">
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        aria-label="Camera view. Video is processed on this device only and is never uploaded."
+        className="absolute inset-0 h-full w-full -scale-x-100 object-cover"
+      />
+      <canvas
+        ref={canvasRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100"
+      />
+      <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-sm font-bold text-ink shadow-sm">
+        {chip.icon}
+        <span>{chip.text}</span>
+      </div>
+    </div>
+  );
+}

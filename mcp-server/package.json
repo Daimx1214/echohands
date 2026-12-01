@@ -1,0 +1,1 @@
+{"dependencies":{"@modelcontextprotocol/sdk":"^1.0.0","zod":"^3.24.1"},"devDependencies":{"@types/node":"^22.10.2","typescript":"~5.7.2"},"name":"echohands-mcp-server","private":true,"scripts":{"build":"tsc -p tsconfig.json","start":"node dist/index.js"},"type":"module","version":"1.0.0"}

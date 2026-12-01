@@ -1,0 +1,6 @@
+{
+  "name": "contrast-guard",
+  "description": "Spec section 11: when the design tokens change, verify every text colour pair still meets WCAG AA (>= 4.5:1) in both themes.",
+  "when": { "type": "fileEdited", "patterns": ["src/styles/tokens.css"] },
+  "then": { "type": "runCommand", "command": "npm run check:contrast" }
+}

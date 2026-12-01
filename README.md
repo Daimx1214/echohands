@@ -1,52 +1,59 @@
-# EchoHands 🧟🤟
+# EchoHands
 
 **A real-time sign-language communication bridge** — built for **Kiroween 2026** (Frankenstein category).
 
-A deaf user signs to the webcam and EchoHands speaks the sentence aloud. A hearing user speaks, and an animated avatar signs it back. No interpreter, no special hardware, no video ever leaving the device.
+A deaf user signs to the webcam and EchoHands speaks the sentence aloud. A hearing user speaks (or types), and an animated avatar signs it back. No interpreter, no special hardware, and no video ever leaves the device: all vision runs locally in the browser.
 
-## The Frankenstein stitch
+## What works today
 
-Four incompatible technologies, sewn into one app:
+- **Converse** (`/converse`) — webcam hand tracking (MediaPipe, self-hosted), static kNN + motion DTW recognition over the 30 launch signs and A–Z fingerspelling, a confidence gate (≥ 0.80 confidence, ≥ 0.20 margin) that stays silent rather than guessing, token smoothing, one-tap SEND that builds a sentence and speaks it, a Speak mode (speech-to-text → avatar) and a Type mode, next-sign predictions, and raised-eyebrow question detection that adds the "?" and question intonation.
+- **Emergency** (`/emergency`) — works fully offline, opens with the help message already speaking, giant tap targets, an avatar playing the emergency script, and one-tap dialling of the number saved in Settings.
+- **Learn** (`/learn`, `/learn/:id`) — all 30 signs plus the alphabet, with live per-finger scoring and plain-language hints ("Straighten your index finger").
+- **Teach** (`/teach`) — record 3–5 samples of your own sign, name it, and it is recognized immediately (on-device kNN over IndexedDB). Conflict warnings when a new sign is too close to an existing one. Export everything as JSON.
+- **Dictionary** (`/dictionary`) — search every sign, watch the avatar perform it, fingerspell any word.
+- **Offline PWA** — after the first load, the app shell, fonts, sign data, MediaPipe models and wasm are precached; conversations, learning and the emergency page work with no connection.
+- **MCP server** (`mcp-server/`) — `lookup_sign`, `list_signs` and `fingerspell` tools over the same sign data, so Kiro (or any MCP client) can answer sign questions. Registered in `.kiro/settings/mcp.json`.
 
-1. **Computer vision** — MediaPipe hand + face tracking in the browser
-2. **An LLM** — turns recognised sign tokens into natural, grammatical sentences (and reads the conversation's context)
-3. **Speech technology** — Web Speech recognition + synthesis
-4. **An animated signing avatar** — plays replies back in sign, fingerspelling anything it doesn't know
+## Honest limits — read this before judging accuracy
 
-Plus a fifth stitch: the sign dictionary is also exposed as an **MCP server** (`tools/sign-mcp/`).
-
-## What makes it different
-
-- **Motion signs, not just poses** — sequence-based recognition, so dynamic signs (and J/Z) work
-- **Grammar from the face** — raised eyebrows mark a question; the sentence gets its "?" and its intonation
-- **Teach-your-own-sign** — record any personal or regional sign 3–5 times; EchoHands learns it on-device, on the spot
-- **Context-aware sentences + prediction bar** — faster, more natural conversations
-- **Privacy-first, offline core** — video is processed on-device only; fingerspelling, core signs, avatar and speech keep working with no network
-- **Emergency Mode** — one tap speaks a full help script at full volume, in giant text and in sign
-- **Learn mode with mirror scoring** — see exactly which finger is wrong
-
-## Scope (honest)
-
-Fingerspelling A–Z, ~30 curated everyday word signs, motion sequences for those signs, face-grammar punctuation, and user-taught custom signs. Full sign-language grammar recognition is a research problem; EchoHands is a working conversation bridge, not a certified interpreter.
+- **The starter recognition gallery is synthetic.** No recorded hand dataset existed for this project, so the shipped templates are generated from hand-modelled canonical ASL poses with jitter, rotation, scale and "different signer" style profiles (`src/data/gallery.ts`). The benchmark below therefore measures **pipeline consistency on synthetic held-out data, not real-hand accuracy**. Real accuracy on real hands is unproven until people record real sessions with the built-in Teach recorder — that is the project's explicit next step, and the recorder + JSON export exist for exactly that.
+- **Benchmark (synthetic held-out session, `npm run bench`)**: static letters accepted accuracy 100.0% at 99.5% coverage (n=608); static words 100.0% at 99.1% (n=228); motion signs 100.0% at 96.2% (n=78). "Coverage" is the share of samples the confidence gate accepts; the gate prefers silence over a wrong guess. These numbers will drop on real hands — by design, the system says "not sure" instead of inventing a sign.
+- **Vocabulary is deliberately small**: 30 everyday signs + fingerspelling, American Sign Language (ASL) handshapes. This is not a full ASL translator and does not claim to be.
+- **Speech-to-text uses the browser's Web Speech API**, which streams audio to the browser vendor's servers in Chrome and needs internet. It is the one feature that is neither offline nor on-device; the UI labels it as such. Text-to-speech is on-device.
+- **The avatar is a stylized SVG figure**, not a realistic 3D signer; some signs are simplified to their handshape and movement path. A native signer should review the poses before any real-world deployment.
+- **The optional LLM sentence polish is off unless configured.** With no `LLM_API_KEY` set, `/api/sentence` uses the built-in grammar rules only — which already guarantee that no signed token is ever dropped from the sentence. With a key, the LLM reply is only accepted if it passes the same token-preservation check; otherwise the rules output is used.
 
 ## Run it
 
 ```bash
-npm install
-npm run dev
+npm install --legacy-peer-deps
+npm run dev        # local dev server
+npm run build      # production build (dist/)
+npm test           # unit + property + benchmark suites (66 tests)
+npm run bench      # classifier benchmark with regression guard
+npm run check:contrast   # WCAG contrast audit of the design tokens
 ```
 
-Optional: copy `.env.example` to `.env` and add an LLM key for natural sentence building. Without a key, EchoHands falls back to rule-based sentence joining.
+MCP server:
+
+```bash
+cd mcp-server && npm install && npm run build
+# then it is available to Kiro via .kiro/settings/mcp.json (stdio)
+```
+
+Optional server config (Vercel environment variables, see `.env.example`): `LLM_API_KEY`, `LLM_MODEL`, `LLM_API_BASE` for LLM sentence polish. Without them the app is fully functional on rules alone.
+
+## Privacy
+
+Camera frames are processed on-device and never uploaded, recorded or stored. The only data that persists is what the user creates deliberately: preferences, custom signs (IndexedDB) and learn progress — all local, all deletable from Settings in one tap. The `/api/*` functions receive only the text tokens of a finished sentence, never images.
+
+## How it is built
+
+React 18 + TypeScript (strict) + Vite + Tailwind, MediaPipe Tasks Vision (self-hosted wasm + models), zustand, idb, zod, Vitest + fast-check. The vision pipeline normalizes every hand (wrist origin, palm scale, clamped rotation alignment, mirror correction) into a 68-dimension feature vector; static signs use cosine kNN, motion signs use banded DTW with wrist-trajectory weighting, and everything passes through the same confidence gate and temporal smoother.
 
 ## How Kiro was used
 
-EchoHands is built spec-first in Kiro — see `.kiro/`:
-
-- **Steering**: `.kiro/steering/product.md`, `tech.md`, `structure.md`
-- **Specs**: `.kiro/specs/echohands/` — `requirements.md` (EARS), `design.md`, `tasks.md`
-- **Hooks**: tests on save; a benchmark guard that flags classifier accuracy regressions
-- **Custom agent**: an accessibility reviewer (`.kiro/agents/a11y-reviewer.md`)
-- **MCP**: the sign-dictionary MCP server in `tools/sign-mcp/`
+The `/.kiro` directory is committed in full: steering files (product, tech, structure), specs with EARS-style requirements + design + tasks for each subsystem (vision, classifiers, conversation, teach, emergency, mcp), hooks that run the tests on save, guard the classifier benchmark against regressions over 2 points, and audit color contrast, plus a custom accessibility-reviewer agent. The MCP server above was built so Kiro itself can look up sign data while working on the project.
 
 ## License
 

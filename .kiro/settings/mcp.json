@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "echohands-signs": {
+      "command": "node",
+      "args": ["./mcp-server/dist/index.js"],
+      "env": {},
+      "disabled": false,
+      "autoApprove": ["lookup_sign", "list_signs", "fingerspell"]
+    }
+  }
+}

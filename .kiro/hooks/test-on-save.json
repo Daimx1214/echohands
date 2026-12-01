@@ -1,0 +1,6 @@
+{
+  "name": "test-on-save",
+  "description": "Spec section 11: when a lib file is saved, run its related unit tests plus the property tests, so classifier and sentence-builder changes are verified immediately.",
+  "when": { "type": "fileEdited", "patterns": ["src/lib/**/*.ts", "tests/**"] },
+  "then": { "type": "runCommand", "command": "npm run test" }
+}

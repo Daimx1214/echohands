@@ -1,1 +1,0 @@
-{"description":"Run unit + property tests whenever a lib file is saved, so classifier and sentence-builder changes are verified immediately.","name":"run-tests-on-save","then":{"command":"npm run test -- --run","type":"runCommand"},"when":{"patterns":["src/lib/**","tests/**"],"type":"fileEdited"}}

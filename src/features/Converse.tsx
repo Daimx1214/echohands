@@ -1,0 +1,546 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  CameraOff,
+  Keyboard,
+  Mic,
+  MicOff,
+  ScanFace,
+} from 'lucide-react';
+import { AvatarStage } from '../components/AvatarStage';
+import { Button } from '../components/Button';
+import { CameraStage } from '../components/CameraStage';
+import { CaptionBar } from '../components/CaptionBar';
+import { ChatThread, type ChatMessage } from '../components/ChatThread';
+import { PredictionBar } from '../components/PredictionBar';
+import { StatusBanner } from '../components/StatusBanner';
+import { TokenStrip } from '../components/TokenStrip';
+import { useHandTracking } from '../hooks/useHandTracking';
+import { useAppStore } from '../app/store';
+import { buildMotionGallery, buildStaticGallery } from '../data/gallery';
+import { gate } from '../lib/classify/gate';
+import { DtwClassifier } from '../lib/classify/motion-dtw';
+import { TokenSmoother } from '../lib/classify/smoothing';
+import { KnnClassifier } from '../lib/classify/static-knn';
+import { UserSignGallery } from '../lib/classify/fewshot';
+import { QuestionDetector } from '../lib/face/grammar';
+import { planSigns, type PlanItem } from '../lib/avatar/animator';
+import { fetchSentence, fetchSuggestions } from '../lib/language/llm-client';
+import { speak } from '../lib/speech/tts';
+import { startListening, sttSupported } from '../lib/speech/stt';
+import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
+import type { FaceFrame, HandFrame } from '../lib/vision/types';
+
+type Mode = 'sign' | 'speak' | 'type';
+type SignSubMode = 'signs' | 'spell';
+
+let msgId = 0;
+
+export default function Converse() {
+  const prefs = useAppStore((s) => s.prefs);
+  const setPrefs = useAppStore((s) => s.setPrefs);
+  const tracking = useHandTracking();
+
+  const [mode, setMode] = useState<Mode>('sign');
+  const [subMode, setSubMode] = useState<SignSubMode>('signs');
+  const [cameraOn, setCameraOn] = useState(false);
+  const [tokens, setTokens] = useState<string[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [caption, setCaption] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  const [speakAloud, setSpeakAloud] = useState(true);
+  const [avatarPlan, setAvatarPlan] = useState<PlanItem[] | null>(null);
+  const [playKey, setPlayKey] = useState(0);
+  const [questionLive, setQuestionLive] = useState(false);
+  const [spellDisplay, setSpellDisplay] = useState('');
+  const [calStatus, setCalStatus] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
+  const [typed, setTyped] = useState('');
+
+  const undoStack = useRef<string[][]>([]);
+  const detector = useRef(new QuestionDetector());
+  const letterSmoother = useRef(new TokenSmoother());
+  const wordSmoother = useRef(new TokenSmoother());
+  const spellBuffer = useRef('');
+  const motionBuffer = useRef<Array<{ t: number; lm: HandFrame['lm']; handedness: 'Left' | 'Right' }>>([]);
+  const lastMotionCheck = useRef(0);
+  const lastMotionLabel = useRef<string | null>(null);
+  const listenHandle = useRef<{ stop(): void } | null>(null);
+  const customGallery = useRef<UserSignGallery | null>(null);
+  const [customVersion, setCustomVersion] = useState(0);
+
+  // ---- Classifiers (built once from the starter gallery) ----
+  const { letterClassifier, wordClassifier, motionClassifier } = useMemo(() => {
+    const staticSamples = buildStaticGallery();
+    const letters = staticSamples.filter((s) => s.kind === 'letter');
+    const words = staticSamples.filter((s) => s.kind === 'word');
+    const motion = buildMotionGallery();
+    return {
+      letterClassifier: new KnnClassifier(
+        letters.map((s) => ({ label: s.label, vector: s.vector, kind: 'letter' as const })),
+      ),
+      wordClassifier: new KnnClassifier(
+        words.map((s) => ({ label: s.label, vector: s.vector, kind: 'word' as const })),
+      ),
+      motionClassifier: new DtwClassifier(
+        motion.map((s) => ({ label: s.label, kind: s.kind, seq: s.seq })),
+      ),
+    };
+  }, []);
+
+  useEffect(() => {
+    const g = new UserSignGallery();
+    customGallery.current = g;
+    void g.init().then(() => setCustomVersion((v) => v + 1));
+  }, []);
+  const customClassifier = useMemo(
+    () => customGallery.current?.classifier() ?? new KnnClassifier([]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customVersion],
+  );
+
+  // ---- Token helpers ----
+  const pushUndo = useCallback(() => {
+    undoStack.current = [...undoStack.current.slice(-49), tokens];
+  }, [tokens]);
+
+  const addToken = useCallback(
+    (label: string) => {
+      pushUndo();
+      setTokens((prev) => [...prev, label]);
+    },
+    [pushUndo],
+  );
+
+  const flushSpellWord = useCallback(() => {
+    const word = spellBuffer.current;
+    if (word.length > 0) {
+      spellBuffer.current = '';
+      setSpellDisplay('');
+      addToken(word);
+    }
+  }, [addToken]);
+
+  // ---- Frame processing: vision -> classify -> gate -> smooth -> token ----
+  useEffect(() => {
+    if (!cameraOn) return;
+    const process = (hands: HandFrame[], face: FaceFrame | null) => {
+      const now = performance.now();
+      if (face) {
+        const active = detector.current.update(face, now);
+        setQuestionLive(active || detector.current.wasQuestion(now));
+      }
+      const hand = hands[0];
+      const smoother = subMode === 'spell' ? letterSmoother.current : wordSmoother.current;
+
+      if (!hand || hand.score < 0.6) {
+        const ev = smoother.push(null, now);
+        if (ev.wordBoundary && subMode === 'spell') flushSpellWord();
+        if (now - (motionBuffer.current[motionBuffer.current.length - 1]?.t ?? 0) > 300) {
+          motionBuffer.current = [];
+          lastMotionLabel.current = null;
+        }
+        return;
+      }
+
+      // Motion buffer (raw landmarks; converted on check).
+      motionBuffer.current = [
+        ...motionBuffer.current.filter((f) => now - f.t < 2200),
+        { t: now, lm: hand.lm, handedness: hand.handedness },
+      ];
+
+      // Static recognition.
+      const vec = normalize(hand.lm, hand.handedness);
+      let raw = subMode === 'spell' ? letterClassifier.predict(vec) : wordClassifier.predict(vec);
+      if (subMode === 'signs') {
+        const custom = customClassifier.predict(vec);
+        if (custom && (!raw || custom.confidence > raw.confidence)) raw = custom;
+      }
+      const gated = gate(raw);
+      const ev = smoother.push(gated?.label ?? null, now);
+      if (ev.committed) {
+        if (subMode === 'spell') {
+          spellBuffer.current += ev.committed;
+          setSpellDisplay(spellBuffer.current);
+        } else {
+          addToken(ev.committed);
+        }
+      }
+      if (ev.wordBoundary && subMode === 'spell') flushSpellWord();
+
+      // Motion recognition, checked twice a second.
+      if (now - lastMotionCheck.current > 500 && motionBuffer.current.length >= 16) {
+        lastMotionCheck.current = now;
+        const first = motionBuffer.current[0]!;
+        const origin = first.lm[0]!;
+        const scale = palmScale(first.lm);
+        const seq = motionBuffer.current.map((f) => motionVector(f.lm, f.handedness, origin, scale));
+        const pred = gate(motionClassifier.predict(seq));
+        const allowed =
+          pred &&
+          (subMode === 'spell'
+            ? pred.label === 'J' || pred.label === 'Z'
+            : pred.kind === 'word' || pred.kind === 'custom');
+        if (allowed && pred) {
+          if (lastMotionLabel.current === pred.label) {
+            if (subMode === 'spell') {
+              spellBuffer.current += pred.label;
+              setSpellDisplay(spellBuffer.current);
+            } else addToken(pred.label);
+            motionBuffer.current = [];
+            lastMotionLabel.current = null;
+            wordSmoother.current.reset();
+          } else {
+            lastMotionLabel.current = pred.label;
+          }
+        } else {
+          lastMotionLabel.current = null;
+        }
+      }
+    };
+    return tracking.onFrame(process);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraOn, subMode, letterClassifier, wordClassifier, motionClassifier, customClassifier]);
+
+  // ---- Camera controls ----
+  const toggleCamera = async () => {
+    if (cameraOn) {
+      tracking.stop();
+      setCameraOn(false);
+    } else {
+      setCameraOn(true);
+      await tracking.start();
+    }
+  };
+
+  // ---- Sending ----
+  const addMessage = useCallback((from: 'sign' | 'speech', text: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: ++msgId,
+        from,
+        text,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+  }, []);
+
+  const historyForApi = useCallback(
+    () =>
+      messages.slice(-6).map((m) => ({
+        from: m.from,
+        text: m.text,
+      })),
+    [messages],
+  );
+
+  const onSend = async () => {
+    if (sending) return;
+    // Include a spelled word that has not hit a word boundary yet.
+    const pending = spellBuffer.current;
+    const toSend = pending ? [...tokens, pending] : tokens;
+    if (toSend.length === 0) return;
+    spellBuffer.current = '';
+    setSpellDisplay('');
+    setSending(true);
+    const question = detector.current.wasQuestion(performance.now());
+    const result = await fetchSentence(toSend, {
+      question,
+      smartSentences: prefs.smartSentences,
+      context: { role: prefs.contextRole, history: historyForApi() },
+    });
+    addMessage('sign', result.sentence);
+    setCaption(result.sentence);
+    if (speakAloud) void speak(result.sentence, { question });
+    setTokens([]);
+    undoStack.current = [];
+    setSending(false);
+  };
+
+  const onPickSuggestion = (text: string) => {
+    addMessage('sign', text);
+    setCaption(text);
+    if (speakAloud) void speak(text);
+  };
+
+  // Suggestions follow the tokens (phrasebook fallback works offline).
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void fetchSuggestions(
+        tokens,
+        { role: prefs.contextRole, history: historyForApi() },
+        prefs.smartSentences,
+      ).then(setSuggestions);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [tokens, prefs.contextRole, prefs.smartSentences, historyForApi]);
+
+  // ---- Speech / typing (hearing side) ----
+  const deliverSpeech = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      addMessage('speech', clean);
+      setAvatarPlan(planSigns(clean));
+      setPlayKey((k) => k + 1);
+    },
+    [addMessage],
+  );
+
+  const toggleMic = () => {
+    if (listening) {
+      listenHandle.current?.stop();
+      setListening(false);
+      return;
+    }
+    const handle = startListening({ lang: 'en-US' }, (text, final) => {
+      if (final) {
+        setInterim('');
+        setListening(false);
+        deliverSpeech(text);
+      } else {
+        setInterim(text);
+      }
+    });
+    if (handle) {
+      listenHandle.current = handle;
+      setListening(true);
+    }
+  };
+
+  const calibrateFace = () => {
+    setCalStatus('Look at the camera with a relaxed face…');
+    const samples: number[] = [];
+    const iv = window.setInterval(() => {
+      const f = tracking.faceRef.current;
+      if (f) samples.push(f.brow);
+    }, 100);
+    window.setTimeout(() => {
+      window.clearInterval(iv);
+      if (samples.length >= 5) {
+        detector.current.calibrate(samples);
+        setCalStatus('Face calibrated. Raise your eyebrows while signing to ask a question.');
+      } else {
+        setCalStatus('No face was seen. Try again facing the camera in better light.');
+      }
+    }, 2000);
+  };
+
+  const onReplayAvatar = (text: string) => {
+    setAvatarPlan(planSigns(text));
+    setPlayKey((k) => k + 1);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-3xl font-black">Conversation</h1>
+
+      {tracking.status === 'denied' && (
+        <StatusBanner
+          tone="error"
+          message="The camera is blocked. Check the browser's camera permission, or use typing instead."
+          actionLabel="Use typing instead"
+          onAction={() => setMode('type')}
+        />
+      )}
+      {tracking.status === 'unsupported' && (
+        <StatusBanner
+          tone="error"
+          message="This browser cannot use a camera here. Typing works in every browser."
+          actionLabel="Use typing instead"
+          onAction={() => setMode('type')}
+        />
+      )}
+      {(tracking.qualityIssue === 'low-light' || tracking.qualityIssue === 'too-dark') &&
+        cameraOn && (
+          <StatusBanner
+            tone="warn"
+            message="It looks dark. Find more light so the camera can see your hand clearly."
+          />
+        )}
+
+      {/* Mode switch — spec 5.3: Sign | Speak | Type */}
+      <div className="inline-flex w-fit overflow-hidden rounded-card border border-line" role="tablist" aria-label="Conversation mode">
+        {(
+          [
+            ['sign', 'Sign'],
+            ['speak', 'Speak'],
+            ['type', 'Type'],
+          ] as Array<[Mode, string]>
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => setMode(m)}
+            className={`min-h-[48px] px-5 font-bold ${mode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-12">
+        <section className="flex flex-col gap-3 lg:col-span-5" aria-label="Sign input">
+          <CameraStage tracking={tracking} showSkeleton={prefs.skeletonVisible} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={toggleCamera} variant={cameraOn ? 'secondary' : 'primary'}>
+              {cameraOn ? (
+                <CameraOff aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+              ) : (
+                <Camera aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+              )}
+              {cameraOn ? 'Stop camera' : 'Start camera'}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setPrefs({ skeletonVisible: !prefs.skeletonVisible })}
+              aria-pressed={prefs.skeletonVisible}
+            >
+              Skeleton {prefs.skeletonVisible ? 'on' : 'off'}
+            </Button>
+            <Button variant="secondary" onClick={calibrateFace} disabled={!cameraOn}>
+              <ScanFace aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+              Calibrate question face
+            </Button>
+          </div>
+          {calStatus && <p className="text-muted">{calStatus}</p>}
+          {questionLive && (
+            <p className="font-bold text-accent">
+              Question face seen — the sentence will end with ?
+            </p>
+          )}
+          {cameraOn && tracking.status === 'ready' && !tracking.handPresent && (
+            <p className="text-muted">
+              Show your hand to begin. Try spelling H-E-L-L-O in Fingerspell
+              mode.
+            </p>
+          )}
+
+          {mode === 'sign' && (
+            <>
+              <div className="inline-flex w-fit overflow-hidden rounded-card border border-line" role="group" aria-label="Recognition mode">
+                {(
+                  [
+                    ['signs', 'Word signs'],
+                    ['spell', 'Fingerspell'],
+                  ] as Array<[SignSubMode, string]>
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    onClick={() => setSubMode(m)}
+                    aria-pressed={subMode === m}
+                    className={`min-h-[48px] px-4 font-bold ${subMode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {subMode === 'spell' && spellDisplay !== '' && (
+                <p className="font-bold">Spelling: {spellDisplay}</p>
+              )}
+              <TokenStrip
+                tokens={tokens}
+                sending={sending}
+                onRemove={(i) => {
+                  pushUndo();
+                  setTokens((prev) => prev.filter((_, idx) => idx !== i));
+                }}
+                onSend={onSend}
+                onClear={() => {
+                  pushUndo();
+                  setTokens([]);
+                  spellBuffer.current = '';
+                  setSpellDisplay('');
+                }}
+                onUndo={() => {
+                  const prev = undoStack.current[undoStack.current.length - 1];
+                  if (prev) {
+                    undoStack.current = undoStack.current.slice(0, -1);
+                    setTokens(prev);
+                  }
+                }}
+              />
+            </>
+          )}
+
+          {mode === 'speak' && (
+            <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
+              {!sttSupported() ? (
+                <StatusBanner
+                  tone="warn"
+                  message="Speech input is not supported in this browser (it needs Chrome, and an internet connection). Typing works everywhere."
+                  actionLabel="Type instead"
+                  onAction={() => setMode('type')}
+                />
+              ) : (
+                <>
+                  <Button onClick={toggleMic} variant={listening ? 'danger' : 'primary'}>
+                    {listening ? (
+                      <MicOff aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                    ) : (
+                      <Mic aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                    )}
+                    {listening ? 'Stop listening' : 'Tap and speak'}
+                  </Button>
+                  {interim && <p className="text-lg text-muted">{interim}</p>}
+                  <p className="text-muted">
+                    Say something, and the avatar will sign it back.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
+          {mode === 'type' && (
+            <form
+              className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                deliverSpeech(typed);
+                setTyped('');
+              }}
+            >
+              <label className="font-bold" htmlFor="typed-input">
+                Type a message
+              </label>
+              <input
+                id="typed-input"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder="The doctor will see you in ten minutes"
+                className="min-h-[48px] rounded-card border border-line bg-bg px-3 text-base"
+              />
+              <Button type="submit" disabled={!typed.trim()}>
+                <Keyboard aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                Show in signs
+              </Button>
+            </form>
+          )}
+
+          <label className="flex min-h-[48px] items-center gap-3 font-bold">
+            <input
+              type="checkbox"
+              checked={speakAloud}
+              onChange={(e) => setSpeakAloud(e.target.checked)}
+              className="h-6 w-6"
+            />
+            Speak sentences aloud
+          </label>
+          <CaptionBar text={caption} size={prefs.captionSize} />
+        </section>
+
+        <section className="flex flex-col gap-4 lg:col-span-7" aria-label="Conversation and avatar">
+          <PredictionBar suggestions={suggestions} onPick={onPickSuggestion} />
+          <div className="grid gap-4 xl:grid-cols-2">
+            <ChatThread messages={messages} onReplayAvatar={onReplayAvatar} />
+            <AvatarStage plan={avatarPlan} playKey={playKey} />
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
