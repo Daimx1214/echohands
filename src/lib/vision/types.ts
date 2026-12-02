@@ -5,7 +5,8 @@ export type HandFrame = {
   t: number;
   handedness: 'Left' | 'Right';
   score: number;
-  lm: Landmark[]; // 21 landmarks, MediaPipe ordering
+  lm: Landmark[]; // 21 landmarks, MediaPipe ordering, converted to model
+  // space by the tracker (see toModelLandmarks in tracker.ts)
 };
 
 export type FaceFrame = { t: number; brow: number; headPitchDeg: number };

@@ -3,7 +3,10 @@ import { z } from 'zod';
 
 const tokenSchema = z
   .string()
-  .regex(/^[A-Z0-9_-]{1,32}$/, 'token must match ^[A-Z0-9_-]{1,32}$');
+  // Gloss tokens are ALL-CAPS; fingerspelled words travel in written
+  // case (see the token contract in src/lib/language/sentence-rules.ts),
+  // so lowercase letters are valid token characters.
+  .regex(/^[A-Za-z0-9_-]{1,32}$/, 'token must match ^[A-Za-z0-9_-]{1,32}$');
 
 const historyItem = z.object({
   from: z.enum(['sign', 'speech']),

@@ -113,12 +113,19 @@ describe('sentence builder token preservation (spec 7.5 / gate G6)', () => {
   });
 
   it('preserves fingerspelled words too', () => {
+    // Token contract (sentence-rules.ts): glosses are ALL-CAPS,
+    // fingerspelled words travel in written case. The generator mixes
+    // random written-case words with written-case spellings of actual
+    // glosses ('Me', 'No', 'Doctor', ...) — the collision class that
+    // used to erase the spelled word ("my name is I") — so those cases
+    // are exercised deterministically, not by chance.
+    const spelledWord = fc.oneof(
+      fc.stringMatching(/^[A-Z][a-z]{1,9}$/),
+      fc.constantFrom('Me', 'No', 'You', 'Name', 'Doctor', 'Help', 'Water'),
+    );
     fc.assert(
       fc.property(
-        fc.array(
-          fc.stringMatching(/^[A-Z]{2,10}$/),
-          { minLength: 1, maxLength: 3 },
-        ),
+        fc.array(spelledWord, { minLength: 1, maxLength: 3 }),
         (words) => {
           const tokens = ['ME', 'NAME', ...words];
           const sentence = buildSentence(tokens, { question: false });

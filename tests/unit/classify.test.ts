@@ -17,7 +17,9 @@ describe('gate (spec 7.3)', () => {
     expect(gate({ label: 'A', confidence: 0.9, margin: 0.4, kind: 'letter' })).not.toBeNull();
   });
   it('rejects low confidence', () => {
-    expect(gate({ label: 'A', confidence: 0.79, margin: 0.4, kind: 'letter' })).toBeNull();
+    // Threshold re-tuned to 0.65 (see gate.ts: DTW motion confidence
+    // measures p5 = 0.70 on correct predictions; static is unaffected).
+    expect(gate({ label: 'A', confidence: 0.64, margin: 0.4, kind: 'letter' })).toBeNull();
   });
   it('rejects a small margin', () => {
     expect(gate({ label: 'A', confidence: 0.9, margin: 0.19, kind: 'letter' })).toBeNull();

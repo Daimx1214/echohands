@@ -119,7 +119,10 @@ export default function Converse() {
     if (word.length > 0) {
       spellBuffer.current = '';
       setSpellDisplay('');
-      addToken(word);
+      // Fingerspelled words enter the token stream in written case —
+      // the sentence builder's token contract (see sentence-rules.ts):
+      // ALL-CAPS = gloss token, written case = literal spelled word.
+      addToken(word.charAt(0) + word.slice(1).toLowerCase());
     }
   }, [addToken]);
 
@@ -243,9 +246,12 @@ export default function Converse() {
 
   const onSend = async () => {
     if (sending) return;
-    // Include a spelled word that has not hit a word boundary yet.
+    // Include a spelled word that has not hit a word boundary yet
+    // (in written case, per the token contract in sentence-rules.ts).
     const pending = spellBuffer.current;
-    const toSend = pending ? [...tokens, pending] : tokens;
+    const toSend = pending
+      ? [...tokens, pending.charAt(0) + pending.slice(1).toLowerCase()]
+      : tokens;
     if (toSend.length === 0) return;
     spellBuffer.current = '';
     setSpellDisplay('');

@@ -1,11 +1,24 @@
 // Decision gate — spec 7.3: a prediction becomes a token only when it is
 // both confident AND clearly ahead of the runner-up. An 'unsure' result is
 // better than a wrong sign, so anything else returns null.
+//
+// Thresholds re-tuned 2026-12-02 from simulated real-camera observations
+// (MediaPipe-space simulations of the pose model, jitter ±0.02, rotation
+// ±10°, both hands; see tests/unit/real-camera.test.ts):
+//   static kNN:  acceptance is identical for every minConf in [0.60, 0.80]
+//     (correct 98.5%, wrong 0.3%) — the vote is saturated, so the static
+//     side does not care where in that range the threshold sits.
+//   motion DTW:  confidence is d2/(d1+d2), a different scale: correct
+//     predictions measure conf p5 = 0.70, margin p5 = 0.57. At the old
+//     0.80 only 74.4% of correct motion predictions passed; at 0.65 all
+//     measured correct predictions pass and measured false accepts stay
+//     at zero for both classifiers. Margin stays at 0.20 (motion margin
+//     p5 = 0.57 leaves ample headroom).
 import type { Prediction } from '../vision/types';
 
 export function gate(
   p: Prediction | null,
-  minConf = 0.8,
+  minConf = 0.65,
   minMargin = 0.2,
 ): Prediction | null {
   if (!p) return null;

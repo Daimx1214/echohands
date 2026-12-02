@@ -9,7 +9,35 @@ import {
   HandLandmarker,
 } from '@mediapipe/tasks-vision';
 import { browAverage, headPitchDeg } from '../face/grammar';
-import type { FaceFrame, HandFrame, Tracker } from './types';
+import type { FaceFrame, HandFrame, Landmark, Tracker } from './types';
+
+/**
+ * Convert MediaPipe image-space landmarks into the app's model space.
+ *
+ * MediaPipe reports landmarks in image coordinates: x right, y DOWN, and
+ * z as depth with SMALLER values closer to the camera (z is negative
+ * toward the camera). The app's hand model (handModel.ts), the synthetic
+ * gallery, the avatar poses and the Learn targets all live in model
+ * space: fingers along +y (up), the palm side toward +z (fingers curl
+ * toward +z — see flex() in handModel.ts), and for a right hand the thumb
+ * side toward -x. A signer faces the camera with the palm toward it, so
+ * the mapping is a flip on every axis:
+ *   x: the signer's right-hand thumb sits at LARGER image x than the
+ *      pinky (thumb toward the body's midline in the raw frame), but at
+ *      -x in model space.
+ *   y: fingers point up in the image (smaller y), +y in model space.
+ *   z: curled fingertips move toward the camera (negative z), but toward
+ *      +z in model space.
+ * The flips are position-preserving (1 - v) for x/y so landmarks stay in
+ * [0, 1] and overlay drawing stays simple; every downstream consumer
+ * (normalize, motionVector, palmScale) is translation-invariant, so the
+ * flip origin does not affect features. Without this conversion the
+ * recognizer can never match a real hand: an upright hand reads as the
+ * downward-pointing poses (B -> P, L -> Q) and word signs match nothing.
+ */
+export function toModelLandmarks(lm: Landmark[]): Landmark[] {
+  return lm.map((p) => ({ x: 1 - p.x, y: 1 - p.y, z: -p.z }));
+}
 
 interface CategoryLike {
   categoryName: string;
@@ -158,7 +186,7 @@ export class MediaPipeTracker implements Tracker {
           | 'Left'
           | 'Right',
         score: handedness[i]?.[0]?.score ?? 1,
-        lm: lm.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+        lm: toModelLandmarks(lm),
       }));
     } catch {
       handFrames = [];

@@ -40,17 +40,21 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
       ctx.fillStyle = overlay;
       ctx.lineWidth = Math.max(2, canvas.width / 320);
       for (const hand of handsRef.current) {
+        // HandFrame landmarks are in model space (tracker converts them:
+        // x = 1 - image x, y = 1 - image y). The canvas is CSS-mirrored
+        // like the video, so drawing at (1 - x, 1 - y) puts the skeleton
+        // exactly on the visible hand.
         for (const [a, b] of HAND_CONNECTIONS) {
           const pa = hand.lm[a]!;
           const pb = hand.lm[b]!;
           ctx.beginPath();
-          ctx.moveTo(pa.x * canvas.width, pa.y * canvas.height);
-          ctx.lineTo(pb.x * canvas.width, pb.y * canvas.height);
+          ctx.moveTo((1 - pa.x) * canvas.width, (1 - pa.y) * canvas.height);
+          ctx.lineTo((1 - pb.x) * canvas.width, (1 - pb.y) * canvas.height);
           ctx.stroke();
         }
         for (const p of hand.lm) {
           ctx.beginPath();
-          ctx.arc(p.x * canvas.width, p.y * canvas.height, ctx.lineWidth * 1.1, 0, Math.PI * 2);
+          ctx.arc((1 - p.x) * canvas.width, (1 - p.y) * canvas.height, ctx.lineWidth * 1.1, 0, Math.PI * 2);
           ctx.fill();
         }
       }

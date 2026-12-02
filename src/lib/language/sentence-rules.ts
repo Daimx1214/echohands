@@ -2,7 +2,24 @@
 // and is the fallback whenever the LLM is off, slow, or fails the fidelity
 // check. INVARIANT (property-tested): no content token is ever dropped —
 // every token's lemma appears in the output sentence.
+//
+// TOKEN CONTRACT: gloss tokens (from the sign classifiers) are ALL-CAPS
+// ('ME', 'THANK YOU'). Fingerspelled words are a different kind of token
+// and travel in written case ('Me', 'Daim'): they are literal words, never
+// gloss-mapped. Before this distinction existed, a spelled word identical
+// to a gloss was silently rewritten by the gloss — spelling "ME" after
+// ME NAME produced "my name is I", the spelled word gone.
 import signsData from '../../data/signs.json';
+
+/**
+ * True for fingerspelled/literal tokens: anything not fully uppercase.
+ * (A token with no cased letters, e.g. '1122', is "fully uppercase" here
+ * and simply falls through to the literal path of the gloss branch.)
+ */
+export function isSpelledToken(token: string): boolean {
+  const t = token.trim();
+  return t.length > 0 && t !== t.toUpperCase();
+}
 
 interface SignEntry {
   id: string;
@@ -36,15 +53,20 @@ LEMMA.set('HOW MUCH', 'much');
 const LEMMA_ALTERNATES = new Map<string, string[]>([['ME', ['I', 'my']]]);
 
 export function tokenLemma(token: string): string {
+  // A fingerspelled word's lemma is the word itself — it must survive
+  // verbatim, never as a gloss's lemma ('ME' -> 'I' would erase it).
+  if (isSpelledToken(token)) return token.trim().toLowerCase();
   const t = token.toUpperCase();
   return LEMMA.get(t) ?? t.toLowerCase();
 }
 
 export function surfaceForm(token: string): string {
+  // Fingerspelled words pass through exactly as written.
+  if (isSpelledToken(token)) return token.trim();
   const t = token.toUpperCase();
   const known = SURFACE.get(t);
   if (known) return known;
-  // Fingerspelled / unknown words pass through, capitalised as written words.
+  // Unknown gloss-form words pass through, capitalised as written words.
   return t.length > 1 ? t.charAt(0) + t.slice(1).toLowerCase() : t;
 }
 
@@ -56,9 +78,12 @@ export function sentencePreservesTokens(sentence: string, tokens: string[]): boo
     lower.includes(` ${lemma}.`) || lower.includes(` ${lemma}?`) ||
     lower.includes(` ${lemma}!`);
   return tokens.every((token) => {
-    const t = token.toUpperCase();
-    const alternates = LEMMA_ALTERNATES.get(t);
-    if (alternates) return alternates.some((a) => contains(a.toLowerCase()));
+    // Gloss alternates ('ME' -> I/my) apply to gloss tokens only; a
+    // spelled token is preserved only by its own word appearing.
+    if (!isSpelledToken(token)) {
+      const alternates = LEMMA_ALTERNATES.get(token.toUpperCase());
+      if (alternates) return alternates.some((a) => contains(a.toLowerCase()));
+    }
     return contains(tokenLemma(token).toLowerCase());
   });
 }
@@ -77,12 +102,24 @@ function buildQuestion(tokens: string[]): string {
   }
   const last = rest[rest.length - 1]!;
   const middle = rest.slice(0, -1).map(surfaceForm);
-  if (NOUNS.has(last.toUpperCase())) {
+  if (!isSpelledToken(last) && NOUNS.has(last.toUpperCase())) {
     const parts = [capitalize(wh), 'is', 'the', ...middle, surfaceForm(last)];
     return `${parts.join(' ')}?`;
   }
   const parts = [capitalize(wh), ...rest.map(surfaceForm)];
   return `${parts.join(' ')}?`;
+}
+
+/**
+ * Render the token after ME NAME: it is a spelled name (a proper noun),
+ * so it is rendered literally — never through the gloss surface map,
+ * which would turn a name that collides with a gloss ('ME', 'DOCTOR')
+ * into that gloss's English word.
+ */
+function asName(token: string): string {
+  const t = token.trim();
+  if (isSpelledToken(t)) return capitalize(t);
+  return capitalize(t.toLowerCase());
 }
 
 function capitalize(s: string): string {
@@ -93,12 +130,20 @@ export function buildSentence(
   tokens: string[],
   opts: { question: boolean },
 ): string {
-  const toks = tokens.map((t) => t.trim().toUpperCase()).filter(Boolean);
+  // Tokens keep their written form: ALL-CAPS = gloss, written case =
+  // fingerspelled word (see the token contract at the top of this file).
+  // Gloss comparisons go through upper().
+  const toks = tokens.map((t) => t.trim()).filter(Boolean);
   if (toks.length === 0) return '';
+  const upper = (t: string) => t.toUpperCase();
+  const isGloss = (t: string | undefined, gloss: string) =>
+    t !== undefined && !isSpelledToken(t) && upper(t) === gloss;
 
   const isQuestion =
-    opts.question || QUESTION_STARTERS.has(toks[0]!) || toks.some((t) => QUESTION_STARTERS.has(t));
-  if (isQuestion && QUESTION_STARTERS.has(toks[0]!)) {
+    opts.question ||
+    QUESTION_STARTERS.has(upper(toks[0]!)) ||
+    toks.some((t) => !isSpelledToken(t) && QUESTION_STARTERS.has(upper(t)));
+  if (isQuestion && QUESTION_STARTERS.has(upper(toks[0]!))) {
     return buildQuestion(toks);
   }
 
@@ -106,18 +151,20 @@ export function buildSentence(
   let rest = [...toks];
 
   // Greeting prefix: HELLO / GOODBYE at the start becomes its own clause.
-  if (rest[0] === 'HELLO' || rest[0] === 'GOODBYE') {
-    clauses.push(capitalize(surfaceForm(rest[0])));
+  if (isGloss(rest[0], 'HELLO') || isGloss(rest[0], 'GOODBYE')) {
+    clauses.push(capitalize(surfaceForm(rest[0]!)));
     rest = rest.slice(1);
   }
 
-  // "ME NAME <word>" -> "my name is <Word>".
+  // "ME NAME <word>" -> "my name is <Word>". The word is a spelled name
+  // and is rendered literally (asName), even when it collides with a
+  // gloss: "ME NAME ME" (a person named Me) -> "my name is Me".
   const nameIdx = rest.findIndex(
-    (t, i) => t === 'ME' && rest[i + 1] === 'NAME' && rest[i + 2] !== undefined,
+    (t, i) => isGloss(t, 'ME') && isGloss(rest[i + 1], 'NAME') && rest[i + 2] !== undefined,
   );
   if (nameIdx >= 0) {
     const nameToken = rest[nameIdx + 2]!;
-    clauses.push(`my name is ${capitalize(surfaceForm(nameToken))}`);
+    clauses.push(`my name is ${asName(nameToken)}`);
     rest = rest.filter((_, i) => i !== nameIdx && i !== nameIdx + 1 && i !== nameIdx + 2);
   }
 
@@ -125,7 +172,7 @@ export function buildSentence(
     const words = rest.map((t) => surfaceForm(t));
     // If the name clause consumed "ME", a following verb still needs its
     // subject: "ME NAME DAIM NEED HELP" -> "... and I need help".
-    if (nameIdx >= 0 && (rest[0] === 'NEED' || rest[0] === 'WANT')) {
+    if (nameIdx >= 0 && (isGloss(rest[0], 'NEED') || isGloss(rest[0], 'WANT'))) {
       words.unshift('I');
     }
     clauses.push(words.join(' '));
