@@ -1,21 +1,50 @@
 // Starter gallery generator.
 //
-// There are no recorded human hand samples in this project yet, so the
-// starter gallery is SYNTHETIC: canonical poses from the parametric hand
-// model, varied with the augmentation recipe from spec 9.2 (mirror,
-// ±10° rotation, ±8% scale, landmark jitter) and split into 4 "sessions"
-// with different jitter profiles so the benchmark can hold out a whole
-// session instead of leaking near-duplicates into the test set.
+// LETTERS are built from REAL data since 2026-12-02: the canonical pose
+// of each letter is the per-letter mean of 53-155 real MediaPipe
+// HandLandmarker samples (ASLNow fingerspelling dataset, MIT — see
+// src/data/letter-means.json and scripts/realdata/derive-means.test.ts),
+// varied with the augmentation recipe from spec 9.2 (mirror, ±10°
+// rotation, ±8% scale, landmark jitter shaped by the real per-landmark
+// std) and split into 4 "sessions" with different jitter profiles so
+// the benchmark can hold out a whole session instead of leaking
+// near-duplicates into the test set. Why: measured against real hands,
+// the previous gallery — canonical poses from the parametric hand
+// model — was the closest match for its own letter in only 6 of 24
+// letters (real-hand top-1 accuracy 25.9%, gated-wrong 65.3%). The
+// authored poses remain in poses.ts: they still drive the avatar and
+// the Learn targets. Only the recognizer's letter gallery changed.
 //
-// What this measures: pipeline consistency (can the normalizer + kNN/DTW
-// recover the intended class under augmentation?). What it does NOT
-// measure: accuracy on real human hands. Real accuracy comes from real
-// sessions recorded with the built-in Teach recorder — see README.md.
+// WORD signs are still synthetic (no public landmark dataset covers
+// this app's word vocabulary): canonical poses from the parametric hand
+// model, same augmentation. What the synthetic side measures: pipeline
+// consistency (can the normalizer + kNN/DTW recover the intended class
+// under augmentation?). Real-hand accuracy for letters is measured by
+// the harness in scripts/realdata/ against the held-out half of the
+// dataset; word-sign accuracy on real hands remains unmeasured.
 import { lerpPose, poseToLandmarks, type HandPoseSpec } from '../lib/vision/handModel';
 import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
 import type { Landmark } from '../lib/vision/types';
 import { LETTER_MOTIONS, LETTER_POSES, WORD_MOTIONS, WORD_POSES } from '../lib/avatar/poses';
+import letterMeansData from './letter-means.json';
 import signsData from './signs.json';
+
+interface LetterMean {
+  n: number;
+  mean: number[][];
+  std: number[][];
+}
+
+/** Canonical letter poses measured from real hands (model space, wrist
+ *  at origin, palm scale 1 — the same space poseToLandmarks produces). */
+const LETTER_MEANS = letterMeansData as unknown as Record<string, LetterMean>;
+
+/** How much of the measured per-landmark spread to re-inject as
+ *  augmentation jitter around a real mean pose. The measured std also
+ *  contains between-person shape differences the rigid transform does
+ *  not model, so the full std would over-disperse the class; 0.6 keeps
+ *  the gallery's spread inside what the held-out real data shows. */
+const MEAN_JITTER_K = 0.6;
 
 export interface StaticSample {
   label: string;
@@ -137,6 +166,33 @@ function makeStaticVector(
   return normalize(jitterLandmarks(lm, rng, profile.landmarkJitter), handedness);
 }
 
+/** A static sample around a REAL canonical pose: per-landmark jitter
+ *  drawn from the spread actually measured on real hands, then the same
+ *  rigid transform + landmark jitter the synthetic path applies.
+ *  (An earlier revision rotated half of P/Q's samples ~170° to cover
+ *  the canonical downward orientation, which this dataset's signers
+ *  never used — measured on held-out data it collapsed Q from 12.5%
+ *  to 4.2% top-1 by splitting the class, so it was reverted. The
+ *  recognizer matches the orientations real signers in the data
+ *  actually used; canonical downward P/Q remain a data gap, not
+ *  something to fake with rotations.) */
+function makeStaticVectorFromMean(
+  entry: LetterMean,
+  rng: () => number,
+  profile: SessionProfile,
+): Float32Array {
+  const raw: Landmark[] = entry.mean.map((m, i) => {
+    const sd = entry.std[i]!;
+    return {
+      x: m[0]! + (rng() * 2 - 1) * sd[0]! * MEAN_JITTER_K,
+      y: m[1]! + (rng() * 2 - 1) * sd[1]! * MEAN_JITTER_K,
+      z: m[2]! + (rng() * 2 - 1) * sd[2]! * MEAN_JITTER_K,
+    };
+  });
+  const { lm, handedness } = rigidTransform(raw, rng, profile);
+  return normalize(jitterLandmarks(lm, rng, profile.landmarkJitter), handedness);
+}
+
 const STATIC_WORD_IDS = (signsData as Array<{ id: string; kind: string }>)
   .filter((s) => s.kind === 'static')
   .map((s) => s.id);
@@ -167,13 +223,18 @@ export function buildStaticGallery(): StaticSample[] {
     // Letters: 16 per session = 64 per class; confusable pairs get 2x (spec 7.3).
     for (const letter of LETTER_LABELS) {
       const spec = LETTER_POSES[letter]!;
+      const mean = LETTER_MEANS[letter];
       const count = CONFUSABLE.has(letter) ? 32 : 16;
       for (let i = 0; i < count; i++) {
         samples.push({
           label: letter,
           kind: 'letter',
           session,
-          vector: makeStaticVector(spec, rng, profile),
+          // Real canonical pose when measured data exists for the
+          // letter; the authored pose remains only as a fallback.
+          vector: mean
+            ? makeStaticVectorFromMean(mean, rng, profile)
+            : makeStaticVector(spec, rng, profile),
         });
       }
     }

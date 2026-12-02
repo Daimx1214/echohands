@@ -32,8 +32,8 @@
         "total": 16
       },
       "G": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
+        "acceptedAccuracy": 0.9629629629629629,
+        "coverage": 0.84375,
         "total": 32
       },
       "H": {
@@ -77,13 +77,13 @@
         "total": 32
       },
       "Q": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
+        "acceptedAccuracy": 0.7692307692307693,
+        "coverage": 0.8125,
         "total": 16
       },
       "R": {
         "acceptedAccuracy": 1,
-        "coverage": 0.9375,
+        "coverage": 1,
         "total": 32
       },
       "S": {
@@ -98,7 +98,7 @@
       },
       "U": {
         "acceptedAccuracy": 1,
-        "coverage": 0.96875,
+        "coverage": 1,
         "total": 32
       },
       "V": {
@@ -123,10 +123,23 @@
       }
     },
     "overall": {
-      "acceptedAccuracy": 1,
-      "coverage": 0.9950657894736842
+      "acceptedAccuracy": 0.9933333333333333,
+      "coverage": 0.9868421052631579
     },
-    "confusions": []
+    "confusions": [
+      [
+        "Q -> P",
+        2
+      ],
+      [
+        "G -> X",
+        1
+      ],
+      [
+        "Q -> G",
+        1
+      ]
+    ]
   },
   "G3 static words": {
     "classes": {
@@ -182,7 +195,7 @@
       },
       "MOTHER": {
         "acceptedAccuracy": 1,
-        "coverage": 0.9166666666666666,
+        "coverage": 0.8333333333333334,
         "total": 12
       },
       "NAME": {
@@ -228,7 +241,7 @@
     },
     "overall": {
       "acceptedAccuracy": 1,
-      "coverage": 0.9912280701754386
+      "coverage": 0.9868421052631579
     },
     "confusions": []
   },
@@ -286,7 +299,7 @@
       },
       "WHERE": {
         "acceptedAccuracy": 1,
-        "coverage": 0.8333333333333334,
+        "coverage": 1,
         "total": 6
       },
       "YES": {
@@ -296,13 +309,13 @@
       },
       "Z": {
         "acceptedAccuracy": 1,
-        "coverage": 0.6666666666666666,
+        "coverage": 1,
         "total": 6
       }
     },
     "overall": {
       "acceptedAccuracy": 1,
-      "coverage": 0.9615384615384616
+      "coverage": 1
     },
     "confusions": []
   }

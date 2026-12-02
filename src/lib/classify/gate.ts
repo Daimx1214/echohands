@@ -4,7 +4,15 @@
 //
 // Thresholds re-tuned 2026-12-02 from simulated real-camera observations
 // (MediaPipe-space simulations of the pose model, jitter ±0.02, rotation
-// ±10°, both hands; see tests/unit/real-camera.test.ts):
+// ±10°, both hands; see tests/unit/real-camera.test.ts).
+// Re-measured 2026-12-02 against 1,874 REAL MediaPipe letter samples
+// (scripts/realdata/ harness, held-out half): at 0.65/0.20 the letter
+// path runs gated-correct 76.7%, abstain 5.7%, gated-wrong 17.6%. A
+// threshold sweep on the same data showed margin is inert (kNN vote
+// shares saturate) and minConf 0.85 trades correct for wrong at ~1:1
+// (74.4/10.3/15.3) — the remaining errors are confident confusions
+// between genuinely similar real handshapes, not gate slack — so the
+// thresholds are deliberately left unchanged.
 //   static kNN:  acceptance is identical for every minConf in [0.60, 0.80]
 //     (correct 98.5%, wrong 0.3%) — the vote is saturated, so the static
 //     side does not care where in that range the threshold sits.

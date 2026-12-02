@@ -8,12 +8,19 @@
 // Gate targets (spec 9.1): G1/G3 accepted >= 95% with coverage >= 80%;
 // G2 (motion) accepted >= 95% with coverage >= 70%.
 //
-// IMPORTANT: the gallery is SYNTHETIC (generated from hand-crafted poses).
-// These numbers measure pipeline consistency under augmentation, not
-// accuracy on real human hands. See README.md.
+// IMPORTANT: the WORD and MOTION galleries are synthetic (hand-crafted
+// poses); the LETTER gallery is generated from canonical poses measured
+// on real hands (src/data/letter-means.json) with synthetic
+// augmentation. Either way these numbers measure pipeline consistency
+// under augmentation, not accuracy on real human hands — that is the
+// scripts/realdata/ harness's job. See README.md.
 //
 // Regression guard: results are compared with baseline.json; any class
 // whose accepted accuracy drops by more than 2 points fails the run.
+// Baseline rebased 2026-12-02 for the real-data letter gallery: G
+// (100 -> 96.3%) and Q (100 -> 76.9%) dropped against the synthetic
+// baseline because real G/Q handshapes are genuinely diffuse — the
+// rebased numbers are the honest consistency of the shipped gallery.
 import { describe, it } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
