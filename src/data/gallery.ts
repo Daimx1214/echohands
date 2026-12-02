@@ -15,6 +15,18 @@
 // authored poses remain in poses.ts: they still drive the avatar and
 // the Learn targets. Only the recognizer's letter gallery changed.
 //
+// MULTI-PROTOTYPE (2026-12-02, push #2): a single mean per letter
+// collapses multi-modal handshapes — held-out real top-1 was 78.6%
+// with Q at 12.5%. letter-means.json now also carries per-letter
+// k-means cluster prototypes (K=10, derived by
+// scripts/realdata/derive-prototypes.test.ts) and the gallery cycles
+// its samples through them. Held-out sweep (derive even / test odd):
+// K=2 85.8%, K=4 88.6%, K=6 89.3%, K=8 90.9%, K=10 93.2% top-1 /
+// 91.5% gated-correct / 5.7% gated-wrong, K=12 92.6% — K=10 ships.
+// Distance-weighted kNN voting (sim^pow, pow 2..16) was measured on
+// the same split and changed NOTHING (neighbour similarities are too
+// close for sharpening to matter), so voting stays linear.
+//
 // WORD signs are built from REAL data since 2026-12-02 as well: static
 // canonical poses are per-gloss means of real WLASL signers (MediaPipe
 // Holistic landmarks, luciayen/pose-extra-WLASL extraction of WLASL
@@ -46,6 +58,13 @@ interface LetterMean {
   n: number;
   mean: number[][];
   std: number[][];
+  /** Optional multi-prototype decomposition of the letter's real
+   *  samples (k-means cluster means/stds in canonical space, derived by
+   *  scripts/realdata/derive-prototypes.test.ts). A single mean
+   *  collapses multi-modal handshapes (e.g. Q/G/P pointing variants);
+   *  when prototypes are present the gallery draws its samples from
+   *  them instead of the single mean. Absent = single-mean behaviour. */
+  prototypes?: LetterMean[];
 }
 
 /** Canonical letter poses measured from real hands (model space, wrist
@@ -267,6 +286,9 @@ export function buildStaticGallery(): StaticSample[] {
       const spec = LETTER_POSES[letter]!;
       const mean = LETTER_MEANS[letter];
       const count = CONFUSABLE.has(letter) ? 32 : 16;
+      // Multi-prototype letters cycle through their cluster prototypes
+      // so each mode of the real handshape gets its share of samples.
+      const protos = mean?.prototypes?.length ? mean.prototypes : null;
       for (let i = 0; i < count; i++) {
         samples.push({
           label: letter,
@@ -275,7 +297,7 @@ export function buildStaticGallery(): StaticSample[] {
           // Real canonical pose when measured data exists for the
           // letter; the authored pose remains only as a fallback.
           vector: mean
-            ? makeStaticVectorFromMean(mean, rng, profile)
+            ? makeStaticVectorFromMean(protos ? protos[i % protos.length]! : mean, rng, profile)
             : makeStaticVector(spec, rng, profile),
         });
       }

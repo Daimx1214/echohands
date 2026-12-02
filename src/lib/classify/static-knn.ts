@@ -35,10 +35,19 @@ export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
 export class KnnClassifier implements Classifier {
   private readonly samples: Array<KnnSample & { unit: Float32Array }>;
   private readonly k: number;
+  /** Vote weight = max(0, sim)^weightPow. 1 (default) is the historical
+   *  linear weighting; higher exponents sharpen the vote toward the
+   *  single closest neighbours. Measured 2026-12-02 on the real-letter
+   *  harness (scripts/realdata/experiment-knn.test.ts): pow 2..16
+   *  changed NO outcome vs pow 1 — neighbour similarities sit too
+   *  close together for sharpening to matter — so production keeps
+   *  the default everywhere; the knob remains for the experiment. */
+  private readonly weightPow: number;
 
-  constructor(samples: KnnSample[], k = 5) {
+  constructor(samples: KnnSample[], k = 5, weightPow = 1) {
     this.samples = samples.map((s) => ({ ...s, unit: unit(s.vector) }));
     this.k = k;
+    this.weightPow = weightPow;
   }
 
   get size(): number {
@@ -64,7 +73,7 @@ export class KnnClassifier implements Classifier {
     let total = 0;
     for (const n of top) {
       // Similarity can be negative for opposite poses; clamp the vote weight.
-      const w = Math.max(0, n.sim);
+      const w = Math.pow(Math.max(0, n.sim), this.weightPow);
       weights.set(n.label, (weights.get(n.label) ?? 0) + w);
       total += w;
     }

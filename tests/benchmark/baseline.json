@@ -3,7 +3,7 @@
     "classes": {
       "A": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
+        "coverage": 0.96875,
         "total": 32
       },
       "B": {
@@ -32,8 +32,8 @@
         "total": 16
       },
       "G": {
-        "acceptedAccuracy": 0.9629629629629629,
-        "coverage": 0.84375,
+        "acceptedAccuracy": 1,
+        "coverage": 1,
         "total": 32
       },
       "H": {
@@ -68,7 +68,7 @@
       },
       "O": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
+        "coverage": 0.9375,
         "total": 16
       },
       "P": {
@@ -77,18 +77,18 @@
         "total": 32
       },
       "Q": {
-        "acceptedAccuracy": 0.7692307692307693,
-        "coverage": 0.8125,
+        "acceptedAccuracy": 0.9333333333333333,
+        "coverage": 0.9375,
         "total": 16
       },
       "R": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
+        "acceptedAccuracy": 0.967741935483871,
+        "coverage": 0.96875,
         "total": 32
       },
       "S": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
+        "coverage": 0.96875,
         "total": 32
       },
       "T": {
@@ -98,7 +98,7 @@
       },
       "U": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
+        "coverage": 0.96875,
         "total": 32
       },
       "V": {
@@ -113,7 +113,7 @@
       },
       "X": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
+        "coverage": 0.9375,
         "total": 16
       },
       "Y": {
@@ -123,20 +123,16 @@
       }
     },
     "overall": {
-      "acceptedAccuracy": 0.9933333333333333,
-      "coverage": 0.9868421052631579
+      "acceptedAccuracy": 0.9966722129783694,
+      "coverage": 0.9884868421052632
     },
     "confusions": [
       [
-        "Q -> P",
-        2
-      ],
-      [
-        "G -> X",
+        "Q -> G",
         1
       ],
       [
-        "Q -> G",
+        "R -> U",
         1
       ]
     ]

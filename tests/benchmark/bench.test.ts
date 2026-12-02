@@ -25,6 +25,14 @@
 // (100 -> 96.3%) and Q (100 -> 76.9%) dropped against the synthetic
 // baseline because real G/Q handshapes are genuinely diffuse — the
 // rebased numbers are the honest consistency of the shipped gallery.
+// Baseline rebased again 2026-12-02 for the multi-prototype letter
+// gallery (K=10 real-data clusters per letter): overall letters rose
+// 99.3 -> 99.7% (G 96.3 -> 100%, Q 76.9 -> 93.3% — the prototypes also
+// raised synthetic consistency), and only R dropped (100 -> 96.8%):
+// real R handshapes sit close to U, so the prototype gallery is less
+// perfectly consistent with the single authored R pose than the old
+// single-mean gallery was. The trade was measured on real hands by
+// scripts/realdata/ (held-out top-1 78.6% -> 93.2%).
 // Baseline rebased again 2026-12-02 for the real-data word gallery:
 // nine static word classes dropped from a synthetic-perfect 100%
 // (MOTHER 76.5%, FATHER 82.4%, FRIEND 90.0%, CALL/ME 95.5%, HOME/
