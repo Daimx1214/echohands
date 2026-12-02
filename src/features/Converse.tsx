@@ -33,7 +33,8 @@ import { fetchSentence, fetchSuggestions } from '../lib/language/llm-client';
 import { speak } from '../lib/speech/tts';
 import { startListening, sttSupported } from '../lib/speech/stt';
 import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
-import type { FaceFrame, HandFrame } from '../lib/vision/types';
+import { handLocation, withLocation } from '../lib/vision/location';
+import type { FaceFrame, HandFrame, Landmark } from '../lib/vision/types';
 
 type Mode = 'sign' | 'speak' | 'type';
 type SignSubMode = 'signs' | 'spell';
@@ -109,6 +110,12 @@ export default function Converse() {
   const tokensRef = useRef<string[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const detector = useRef(new QuestionDetector());
+  /** Most recent face landmarks (model space), for the face-relative
+   *  hand-location feature. Face frames arrive every 2nd frame and
+   *  may lack landmarks; the last good set is reused between them.
+   *  Null = no face seen yet -> word classification runs
+   *  location-free, exactly as before the feature existed. */
+  const lastFaceLm = useRef<Landmark[] | null>(null);
   const letterSmoother = useRef(new TokenSmoother());
   const wordSmoother = useRef(new TokenSmoother());
   const spellBuffer = useRef('');
@@ -134,7 +141,14 @@ export default function Converse() {
         letters.map((s) => ({ label: s.label, vector: s.vector, kind: 'letter' as const })),
       ),
       wordClassifier: new KnnClassifier(
-        words.map((s) => ({ label: s.label, vector: s.vector, kind: 'word' as const })),
+        // Word vectors carry the face-relative location block (each
+        // gallery sample's measured signing location); queries append
+        // the live measurement the same way — see lib/vision/location.
+        words.map((s) => ({
+          label: s.label,
+          vector: withLocation(s.vector, s.loc ?? null),
+          kind: 'word' as const,
+        })),
       ),
       motionClassifier: new DtwClassifier(
         motion.map((s) => ({ label: s.label, kind: s.kind, seq: s.seq })),
@@ -208,6 +222,7 @@ export default function Converse() {
       if (face) {
         const active = detector.current.update(face, now);
         setQuestionLive(active || detector.current.wasQuestion(now));
+        if (face.lm) lastFaceLm.current = face.lm;
       }
       const hand = hands[0];
       const smoother = subMode === 'spell' ? letterSmoother.current : wordSmoother.current;
@@ -233,7 +248,12 @@ export default function Converse() {
 
       // Static recognition.
       const vec = normalize(hand.lm, hand.handedness);
-      let raw = subMode === 'spell' ? letterClassifier.predict(vec) : wordClassifier.predict(vec);
+      let raw =
+        subMode === 'spell'
+          ? letterClassifier.predict(vec)
+          : wordClassifier.predict(
+              withLocation(vec, handLocation(hand.lm, hand.handedness, lastFaceLm.current)),
+            );
       if (subMode === 'signs') {
         const custom = customClassifier.predict(vec);
         // Cross-gallery comparison must use outranks() (best-match

@@ -51,6 +51,7 @@ interface HandResultLike {
 interface FaceResultLike {
   faceBlendshapes?: Array<{ categories: CategoryLike[] }>;
   facialTransformationMatrixes?: Array<{ data: ArrayLike<number> }>;
+  faceLandmarks?: Array<Array<{ x: number; y: number; z: number }>>;
 }
 
 export type TrackerStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -269,10 +270,14 @@ export class MediaPipeTracker implements Tracker {
         const brow = browAverage(shapes);
         if (brow !== null) {
           const matrix = res.facialTransformationMatrixes?.[0]?.data;
+          const faceLm = res.faceLandmarks?.[0];
           faceFrame = {
             t: now,
             brow,
             headPitchDeg: matrix ? headPitchDeg(matrix) : 0,
+            // Same model-space conversion as hands, so the
+            // face-relative location feature compares like with like.
+            ...(faceLm ? { lm: toModelLandmarks(faceLm) } : {}),
           };
         }
       } catch {

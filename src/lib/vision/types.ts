@@ -14,7 +14,16 @@ export type HandFrame = {
   // space by the tracker (see toModelLandmarks in tracker.ts)
 };
 
-export type FaceFrame = { t: number; brow: number; headPitchDeg: number };
+export type FaceFrame = {
+  t: number;
+  brow: number;
+  headPitchDeg: number;
+  /** Full face landmarks (MediaPipe ordering), converted to model
+   *  space by the tracker like hand landmarks. Present when the face
+   *  model returned them; consumed by the face-relative hand-location
+   *  feature (lib/vision/location.ts) for word-sign classification. */
+  lm?: Landmark[];
+};
 
 export type Prediction = {
   label: string;

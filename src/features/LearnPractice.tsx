@@ -8,7 +8,7 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useHandTracking } from '../hooks/useHandTracking';
 import { useAppStore } from '../app/store';
 import signsData from '../data/signs.json';
-import { buildMotionGallery } from '../data/gallery';
+import { buildMotionGallery, wordGlossLocation } from '../data/gallery';
 import { DtwClassifier } from '../lib/classify/motion-dtw';
 import { HoldGate, type HoldSnapshot } from '../lib/classify/hold';
 import { scoreMotion, scoreSign, type SignScore } from '../lib/classify/scoring';
@@ -16,6 +16,7 @@ import { type PlanItem } from '../lib/avatar/animator';
 import { LETTER_POSES, WORD_POSES } from '../lib/avatar/poses';
 import { poseToLandmarks } from '../lib/vision/handModel';
 import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
+import { handLocation, withLocation } from '../lib/vision/location';
 import type { HandFrame } from '../lib/vision/types';
 import { loadProgress, masteryDots, recordPass } from './learnProgress';
 
@@ -67,6 +68,17 @@ export default function LearnPractice() {
     const pose = isLetter ? LETTER_POSES[letter] : sign ? WORD_POSES[sign.id] : undefined;
     return pose ? normalize(poseToLandmarks(pose), 'Right') : null;
   }, [isLetter, letter, sign]);
+
+  /** The word sign's measured signing location (face-relative), when
+   *  real data exists for the gloss. Static word scoring compares
+   *  location-aware vectors ONLY when the camera also sees the user's
+   *  face; without a face both sides stay 68-dim and scoring is
+   *  exactly the handshape-only behaviour. Letters and motion signs
+   *  never use location. */
+  const targetLoc = useMemo(
+    () => (!isLetter && sign && !isMotion ? wordGlossLocation(sign.gloss) : null),
+    [isLetter, sign, isMotion],
+  );
 
   const motionClassifier = useMemo(
     () =>
@@ -164,7 +176,17 @@ export default function LearnPractice() {
       if (!targetVec) return;
       if (now - lastScoreAt.current < 120) return;
       lastScoreAt.current = now;
-      applyScore(scoreSign(targetVec, normalize(hand.lm, hand.handedness)), now);
+      const vec = normalize(hand.lm, hand.handedness);
+      const faceLm = tracking.faceRef.current?.lm;
+      const loc = faceLm ? handLocation(hand.lm, hand.handedness, faceLm) : null;
+      if (targetLoc && loc) {
+        applyScore(
+          scoreSign(withLocation(targetVec, targetLoc), withLocation(vec, loc)),
+          now,
+        );
+      } else {
+        applyScore(scoreSign(targetVec, vec), now);
+      }
     });
   }, [cameraOn, isMotion, sign, targetVec, motionClassifier, tracking]);
 

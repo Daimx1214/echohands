@@ -38,13 +38,16 @@
 // top-1 with 48.4% gated-WRONG on statics, and the motion gate abstained
 // on 100% of real performances. The authored poses remain in poses.ts:
 // they still drive the avatar and the Learn targets. Only the
-// recognizer's word gallery changed. Exceptions: HOW MUCH has no WLASL
-// coverage (it is not a WLASL gloss) and keeps its authored pose; and
-// the features carry no body-location information, so sign pairs that
-// differ mainly by location (MOTHER vs FATHER) remain confusable no
-// matter whose poses the gallery holds — see README.md. Real-hand
-// accuracy for words is measured by the harness in
-// scripts/realdata-words/ against held-out WLASL instances.
+// recognizer's word gallery changed. Exception: HOW MUCH has no WLASL
+// coverage (it is not a WLASL gloss) and keeps its authored pose.
+// Since push #2 the word samples also carry a measured face-relative
+// signing location (per-phase locMean in word-means.json), appended
+// on the word-classifier path via lib/vision/location.ts — the
+// handshape features alone are wrist-origin and cannot separate
+// location pairs like MOTHER (chin) vs FATHER (forehead); with the
+// location block their mutual confusions roughly halve on held-out
+// real signers. Real-hand accuracy for words is measured by the
+// harness in scripts/realdata-words/ against held-out WLASL instances.
 import { lerpPose, poseToLandmarks, type HandPoseSpec } from '../lib/vision/handModel';
 import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
 import type { Landmark } from '../lib/vision/types';
@@ -85,10 +88,38 @@ const MEAN_JITTER_K = 0.6;
  *  because a word sign is a short movement, not a held posture — a
  *  single mean collapses the phases into a blur no real frame matches.
  *  Glosses without WLASL coverage are absent. */
+interface WordPhase extends LetterMean {
+  /** Measured face-relative wrist location for this phase (mean/std
+   *  over real signers, face-height units — see lib/vision/location.ts
+   *  and scripts/realdata-words/derive-loc.test.ts). Absent when the
+   *  derivation has not produced it. */
+  locMean?: [number, number];
+  locStd?: [number, number];
+}
+
 const WORD_MEANS = wordMeansData as unknown as Record<
   string,
-  { instances: number; phases: LetterMean[] }
+  { instances: number; phases: WordPhase[] }
 >;
+
+/** The gloss's overall measured signing location (frame-count
+ *  weighted mean of its phase locations), or null when no real
+ *  location data exists for the gloss. Used for the authored-pose
+ *  gallery samples and by Learn mode's target vectors. */
+export function wordGlossLocation(gloss: string): [number, number] | null {
+  const entry = WORD_MEANS[gloss];
+  if (!entry) return null;
+  let x = 0;
+  let y = 0;
+  let n = 0;
+  for (const p of entry.phases) {
+    if (!p.locMean) continue;
+    x += p.locMean[0] * p.n;
+    y += p.locMean[1] * p.n;
+    n += p.n;
+  }
+  return n > 0 ? [x / n, y / n] : null;
+}
 
 interface WordTemplateSet {
   n: number;
@@ -111,6 +142,12 @@ export interface StaticSample {
   kind: 'letter' | 'word';
   session: number;
   vector: Float32Array;
+  /** Word samples only: the face-relative signing location this
+   *  sample was generated around (measured per phase for real
+   *  prototypes, the gloss mean for authored poses). Consumers on the
+   *  word-classifier path append it via withLocation(); every other
+   *  consumer ignores it and keeps the 68-dim vector. */
+  loc?: [number, number];
 }
 
 export interface MotionSample {
@@ -311,16 +348,34 @@ export function buildStaticGallery(): StaticSample[] {
     // forms the app itself teaches through the avatar and Learn mode —
     // so both are kept. Glosses without coverage (HOW MUCH) get the
     // authored pose only.
-    for (const gloss of STATIC_WORD_LABELS) {
+    for (const [gi, gloss] of STATIC_WORD_LABELS.entries()) {
       const spec = WORD_POSES[glossToPoseId(gloss)]!;
       const entry = WORD_MEANS[gloss];
+      const glossLoc = wordGlossLocation(gloss);
+      // Location jitter uses its OWN rng stream, seeded per sample:
+      // the handshape draws above must stay bit-identical whether or
+      // not location data exists, so the location ablation in the
+      // harness differs only in the appended dims.
+      const locRng = mulberry32(31000 + session * 977 + gi * 131);
       for (let i = 0; i < 12; i++) {
         if (entry) {
+          const phase = entry.phases[i % entry.phases.length]!;
+          // The sample's location: the phase's measured location,
+          // jittered by its measured spread (same recipe as the pose).
+          const loc: [number, number] | undefined = phase.locMean
+            ? [
+                phase.locMean[0] +
+                  (locRng() * 2 - 1) * (phase.locStd?.[0] ?? 0) * WORD_MEAN_JITTER_K,
+                phase.locMean[1] +
+                  (locRng() * 2 - 1) * (phase.locStd?.[1] ?? 0) * WORD_MEAN_JITTER_K,
+              ]
+            : undefined;
           samples.push({
             label: gloss,
             kind: 'word',
             session,
-            vector: makeStaticVectorFromMean(entry.phases[i % entry.phases.length]!, rng, profile, WORD_MEAN_JITTER_K),
+            vector: makeStaticVectorFromMean(phase, rng, profile, WORD_MEAN_JITTER_K),
+            ...(loc ? { loc } : {}),
           });
         }
         samples.push({
@@ -328,6 +383,10 @@ export function buildStaticGallery(): StaticSample[] {
           kind: 'word',
           session,
           vector: makeStaticVector(spec, rng, profile),
+          // Authored poses carry no location of their own; the gloss's
+          // measured average location is the honest estimate for the
+          // form the app teaches.
+          ...(glossLoc ? { loc: glossLoc } : {}),
         });
       }
     }

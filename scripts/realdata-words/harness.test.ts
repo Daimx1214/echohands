@@ -24,6 +24,7 @@ import { DtwClassifier } from '../../src/lib/classify/motion-dtw';
 import { TokenSmoother } from '../../src/lib/classify/smoothing';
 import { KnnClassifier } from '../../src/lib/classify/static-knn';
 import { motionVector, normalize, palmScale } from '../../src/lib/vision/normalize';
+import { handLocationFromPoints, withLocation } from '../../src/lib/vision/location';
 import type { Landmark } from '../../src/lib/vision/types';
 import signsData from '../../src/data/signs.json';
 import { appLabel, loadInstances, primaryHand, type WordInstance } from './common';
@@ -40,6 +41,24 @@ function toModel(lm: Landmark[]): Landmark[] {
 }
 
 const KIND = new Map((signsData as Array<{ gloss: string; kind: string }>).map((s) => [s.gloss, s.kind]));
+
+/** Face-relative location ablation: LOC_W>0 appends the location
+ *  block (weight LOC_W) to gallery samples and per-frame queries,
+ *  exactly as production Converse does; unset/0 = handshape-only
+ *  baseline. Face points come from face.json (same holistic
+ *  extraction as the hands; see extract_face.py). */
+const LOC_W = Number(process.env.LOC_W ?? '0');
+type FaceFrames = Record<string, Array<Array<[number, number, number]> | null>>;
+const FACE: FaceFrames = LOC_W > 0
+  ? (JSON.parse(readFileSync(new URL('../../../echohands-realdata-words/face.json', import.meta.url), 'utf8')) as FaceFrames)
+  : {};
+
+function frameLocation(inst: WordInstance, frameIdx: number, frame: Landmark[], handedness: 'Left' | 'Right'): [number, number] | null {
+  const ff = FACE[`${inst.gloss}|${inst.videoId}`]?.[frameIdx];
+  if (!ff) return null;
+  const [nose, fore, chin] = ff.map((p) => toModel([{ x: p[0], y: p[1], z: p[2] }])[0]!) as [Landmark, Landmark, Landmark];
+  return handLocationFromPoints(toModel(frame), handedness, nose, fore, chin);
+}
 
 interface StaticResult {
   gloss: string;
@@ -78,7 +97,10 @@ function evalStatic(instances: WordInstance[], clf: KnnClassifier): StaticResult
         return;
       }
       r.frames++;
-      const vec = normalize(toModel(frame), hand.handedness);
+      const base = normalize(toModel(frame), hand.handedness);
+      const vec = LOC_W > 0
+        ? withLocation(base, frameLocation(inst, i, frame, hand.handedness), LOC_W)
+        : base;
       const pred = clf.predict(vec);
       if (pred && pred.label === label) r.frameTop1++;
       const gated = gate(pred);
@@ -165,12 +187,16 @@ describe('WLASL real word-sign validation', () => {
     const motionInst = instances.filter((i) => KIND.get(appLabel(i.gloss)) === 'motion');
 
     const wordSamples = buildStaticGallery().filter((s) => s.kind === 'word');
-    const wordPool = wordSamples.map((s) => ({ label: s.label, vector: s.vector, kind: 'word' as const }));
+    const wordPool = wordSamples.map((s) => ({
+      label: s.label,
+      vector: LOC_W > 0 ? withLocation(s.vector, s.loc ?? null, LOC_W) : s.vector,
+      kind: 'word' as const,
+    }));
     // STATIC_MIX=1: add the pre-fix synthetic (authored-pose) word
     // samples back in (experiment: real means + authored samples).
     if (process.env.STATIC_MIX === '1') {
       const snap = JSON.parse(readFileSync(new URL('../../../echohands-realdata-words/synthetic-static-snapshot.json', import.meta.url), 'utf8')) as Array<{ label: string; vector: number[] }>;
-      for (const s of snap) wordPool.push({ label: s.label, vector: Float32Array.from(s.vector), kind: 'word' as const });
+      for (const s of snap) wordPool.push({ label: s.label, vector: LOC_W > 0 ? withLocation(Float32Array.from(s.vector), null, LOC_W) : Float32Array.from(s.vector), kind: 'word' as const });
     }
     const wordClf = new KnnClassifier(wordPool);
     const motionTemplates = buildMotionGallery().map((s) => ({ label: s.label, kind: s.kind, seq: s.seq }));
