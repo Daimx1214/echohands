@@ -13,13 +13,16 @@ interface SpeechRecognitionEventLike {
   resultIndex: number;
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   onresult: ((e: SpeechRecognitionEventLike) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: SpeechRecognitionErrorEventLike) => void) | null;
   start(): void;
   stop(): void;
 }
@@ -39,10 +42,22 @@ export function sttSupported(): boolean {
   return recognitionCtor() !== null;
 }
 
+export interface ListenEvents {
+  /** Recognition ended on its own (silence timeout, final result
+   *  delivered, or after an error). Also fires after an intentional
+   *  stop() — callers that need to distinguish keep their own flag. */
+  onEnd?: () => void;
+  /** Recognition failed (no-speech, network, not-allowed, …). The
+   *  argument is the Web Speech error name. Without this, failures end
+   *  recognition silently while the UI still claims to be listening. */
+  onError?: (error: string) => void;
+}
+
 /** Returns null when speech recognition is unsupported (spec 8.1). */
 export function startListening(
   o: { lang: string },
   onText: (t: string, final: boolean) => void,
+  events: ListenEvents = {},
 ): { stop(): void } | null {
   const Ctor = recognitionCtor();
   if (!Ctor) return null;
@@ -57,6 +72,8 @@ export function startListening(
         onText(r[0].transcript, r.isFinal);
       }
     };
+    rec.onend = () => events.onEnd?.();
+    rec.onerror = (e) => events.onError?.(e?.error ?? 'error');
     rec.start();
     return {
       stop() {

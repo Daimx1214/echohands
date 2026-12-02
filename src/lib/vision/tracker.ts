@@ -67,6 +67,16 @@ export class MediaPipeTracker implements Tracker {
   private callbacks = new Set<(h: HandFrame[], f: FaceFrame | null) => void>();
   private _status: TrackerStatus = 'idle';
   private _progress = 0;
+  /** Lifecycle generation: bumped by stop() and by every new start().
+   *  Async continuations (hand init, face load) capture the generation
+   *  they belong to; if it no longer matches when they resume, they were
+   *  superseded and must close whatever they created instead of
+   *  resurrecting a stopped tracker. */
+  private generation = 0;
+  /** The in-flight start() load, so a caller that arrives while status
+   *  is 'loading' awaits the load's REAL outcome instead of being told
+   *  "started" before anyone knows whether the models loaded. */
+  private loadPromise: Promise<void> | null = null;
 
   onProgress: ((pct: number) => void) | null = null;
 
@@ -92,37 +102,68 @@ export class MediaPipeTracker implements Tracker {
   }
 
   async start(video: HTMLVideoElement): Promise<void> {
-    if (this._status === 'ready' || this._status === 'loading') return;
+    if (this._status === 'ready') return;
+    if (this._status === 'loading' && this.loadPromise) {
+      // A load is already in flight: share its real outcome (resolve only
+      // on genuine success, reject on genuine failure) rather than
+      // reporting success for a load that may still fail.
+      return this.loadPromise;
+    }
+    const gen = ++this.generation;
     this._status = 'loading';
     this.video = video;
+    const p = this.doStart(gen);
+    this.loadPromise = p;
+    try {
+      await p;
+    } finally {
+      if (this.loadPromise === p) this.loadPromise = null;
+    }
+  }
+
+  private async doStart(gen: number): Promise<void> {
     // The hand model is the only hard requirement. If the first vision
     // init fails (flaky wasm/model fetch on a phone), retry the whole
     // init once before giving up.
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      let hands: HandLandmarker;
       try {
-        await this.initHands();
-        this._status = 'ready';
-        this.loop();
-        // Face loads afterwards, fail-soft: its failure must never fail
-        // start — face features simply stay unavailable.
-        void this.loadFace();
-        return;
+        hands = await this.initHands();
       } catch (err) {
+        if (gen !== this.generation) throw err; // superseded — don't retry
         lastErr = err;
+        continue;
+      }
+      if (gen !== this.generation) {
+        // stop() (or a newer start) superseded this load while the model
+        // was being created: close the landmarker we just made instead
+        // of resurrecting a stopped tracker with it.
         try {
-          this.hands?.close();
+          hands.close();
         } catch {
           // already closed
         }
-        this.hands = null;
+        throw new Error('Tracker start was superseded by stop()');
       }
+      this.hands = hands;
+      this._status = 'ready';
+      // Tracking is usable the moment the HAND model is ready — progress
+      // is 100 here; the face model (loading next) is only a bonus.
+      this.setProgress(100);
+      this.loop();
+      // Face loads afterwards, fail-soft: its failure must never fail
+      // start — face features simply stay unavailable.
+      void this.loadFace(gen);
+      return;
     }
     this._status = 'error';
     throw lastErr;
   }
 
-  private async initHands(): Promise<void> {
+  /** Creates the hand landmarker and RETURNS it without assigning it, so
+   *  the caller can check the lifecycle generation before adopting it. */
+  private async initHands(): Promise<HandLandmarker> {
     this.setProgress(10);
     const vision = await FilesetResolver.forVisionTasks('/wasm');
     this.vision = vision;
@@ -134,15 +175,17 @@ export class MediaPipeTracker implements Tracker {
       minHandDetectionConfidence: 0.6,
       minTrackingConfidence: 0.6,
     });
+    let hands: HandLandmarker;
     try {
-      this.hands = await HandLandmarker.createFromOptions(vision, handOptions('GPU'));
+      hands = await HandLandmarker.createFromOptions(vision, handOptions('GPU'));
     } catch {
-      this.hands = await HandLandmarker.createFromOptions(vision, handOptions('CPU'));
+      hands = await HandLandmarker.createFromOptions(vision, handOptions('CPU'));
     }
     this.setProgress(75);
+    return hands;
   }
 
-  private async loadFace(): Promise<void> {
+  private async loadFace(gen: number): Promise<void> {
     try {
       if (!this.vision) return;
       const faceOptions = (delegate: 'GPU' | 'CPU') => ({
@@ -152,18 +195,33 @@ export class MediaPipeTracker implements Tracker {
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: true,
       });
+      let face: FaceLandmarker;
       try {
-        this.face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('GPU'));
+        face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('GPU'));
       } catch {
-        this.face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('CPU'));
+        if (gen !== this.generation) return; // stopped meanwhile — don't retry on CPU
+        face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('CPU'));
       }
+      if (gen !== this.generation) {
+        // stop() ran while the face model was being created: close the
+        // landmarker we just made — assigning it now would leak it (stop
+        // already nulled this.face) and flip faceAvailable on a stopped
+        // tracker.
+        try {
+          face.close();
+        } catch {
+          // already closed
+        }
+        return;
+      }
+      this.face = face;
       this._faceAvailable = true;
     } catch {
       // Fail-soft by design: no face grammar, hand tracking unaffected.
-      this.face = null;
-      this._faceAvailable = false;
-    } finally {
-      this.setProgress(100);
+      if (gen === this.generation) {
+        this.face = null;
+        this._faceAvailable = false;
+      }
     }
   }
 
@@ -215,6 +273,10 @@ export class MediaPipeTracker implements Tracker {
   };
 
   stop(): void {
+    // Invalidate every in-flight async continuation (hand init, face
+    // load): when they resume they will see a stale generation and close
+    // whatever they created instead of adopting it.
+    this.generation++;
     cancelAnimationFrame(this.raf);
     this.callbacks.clear();
     try {

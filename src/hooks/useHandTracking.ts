@@ -58,6 +58,14 @@ export function useHandTracking(): HandTracking {
   const subscribers = useRef(new Set<(h: HandFrame[], f: FaceFrame | null) => void>());
   const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const lastHandAt = useRef(0);
+  /** Start generation: stop() bumps it, and every async start
+   *  continuation checks it after each await. A continuation that
+   *  resumes with a stale generation knows stop() already ran and tears
+   *  down whatever it just created instead of resurrecting the camera. */
+  const startGenRef = useRef(0);
+  /** The single in-flight start(), shared by concurrent callers so a
+   *  double-tap can never open two streams. */
+  const startPromiseRef = useRef<Promise<boolean> | null>(null);
 
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [trackerError, setTrackerError] = useState<string | null>(null);
@@ -82,8 +90,11 @@ export function useHandTracking(): HandTracking {
   }, []);
 
   /** Start (or restart) the tracker on the live stream. Never touches
-   *  the stream itself: failure lands in 'camera-only', not a dead camera. */
-  const startTracking = useCallback(async (): Promise<boolean> => {
+   *  the stream itself: failure lands in 'camera-only', not a dead camera.
+   *  If stop() supersedes this call while the models load, the tracker
+   *  that load created is torn down again and status is left exactly
+   *  where stop() (or a newer start) put it. */
+  const startTracking = useCallback(async (gen: number): Promise<boolean> => {
     const video = videoRef.current;
     if (!video || !streamRef.current) return false;
     setStatus('loading');
@@ -96,22 +107,42 @@ export function useHandTracking(): HandTracking {
     }
     try {
       await tracker.start(video);
-      setStatus('ready');
-      return true;
     } catch (err) {
+      if (gen !== startGenRef.current) {
+        // Superseded by stop(): stop() already stopped this tracker via
+        // trackerRef, but the load may have finished creating models
+        // after that — stop it again so nothing it created leaks.
+        tracker.stop();
+        return false;
+      }
       const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       setTrackerError(`Hand tracking could not start on this device. (${detail.slice(0, 160)})`);
       setStatus('camera-only');
       return true; // the camera itself is live — only tracking failed
     }
+    if (gen !== startGenRef.current) {
+      // stop() ran during the model load, but the load succeeded after
+      // stop() had already torn the tracker down: do not resurrect it.
+      tracker.stop();
+      return false;
+    }
+    setStatus('ready');
+    return true;
   }, [wireTracker]);
 
   const stop = useCallback(() => {
+    // Invalidate any in-flight start(): its continuations will see a
+    // stale generation and tear down whatever they create.
+    startGenRef.current++;
+    startPromiseRef.current = null;
     trackerRef.current?.stop();
     trackerRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     handsRef.current = [];
+    // No stale face may survive a stop — Calibrate samples faceRef and
+    // would otherwise read frames from the previous camera session.
+    faceRef.current = null;
     setHandPresent(false);
     setTrackerError(null);
     setErrorDetail(null);
@@ -119,8 +150,8 @@ export function useHandTracking(): HandTracking {
     setStatus('idle');
   }, []);
 
-  const start = useCallback(async (): Promise<boolean> => {
-    if (streamRef.current) return true;
+  const startInternal = useCallback(async (gen: number): Promise<boolean> => {
+    const stale = () => gen !== startGenRef.current;
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('unsupported');
       return false;
@@ -136,10 +167,18 @@ export function useHandTracking(): HandTracking {
         audio: false,
       });
     } catch (err) {
+      if (stale()) return false; // stop() already reported the outcome
       const name = err instanceof DOMException ? err.name : '';
       const message = err instanceof Error ? err.message : String(err);
       setErrorDetail(`${name || 'Error'}: ${message}`.slice(0, 160));
       setStatus(name === 'NotAllowedError' || name === 'PermissionDeniedError' ? 'denied' : 'error');
+      return false;
+    }
+    if (stale()) {
+      // stop() ran while the browser was asking for the camera. It could
+      // not stop this stream (it did not exist yet), so tear it down
+      // here and leave status where stop() put it ('idle').
+      stream.getTracks().forEach((t) => t.stop());
       return false;
     }
     streamRef.current = stream;
@@ -154,6 +193,7 @@ export function useHandTracking(): HandTracking {
       video.srcObject = stream;
       await video.play();
     } catch (err) {
+      if (stale()) return false;
       const name = err instanceof DOMException ? err.name : '';
       const message = err instanceof Error ? err.message : String(err);
       setErrorDetail(`play() ${name || 'Error'}: ${message}`.slice(0, 160));
@@ -162,13 +202,34 @@ export function useHandTracking(): HandTracking {
       setStatus('error');
       return false;
     }
+    if (stale()) {
+      // stop() ran during play(): it already stopped this stream's
+      // tracks; just detach it from the element if it is still ours and
+      // stay silent — status belongs to stop() / a newer start now.
+      if (video.srcObject === stream) video.srcObject = null;
+      return false;
+    }
     // The camera picture is live from here on. Model loading happens on
     // top of it and can fail without taking the picture away.
-    return startTracking();
+    return startTracking(gen);
   }, [startTracking]);
 
+  const start = useCallback((): Promise<boolean> => {
+    if (streamRef.current) return Promise.resolve(true);
+    // Concurrent callers (double-tap across Converse/Teach/Learn) share
+    // the one in-flight start instead of racing two getUserMedia calls.
+    if (startPromiseRef.current) return startPromiseRef.current;
+    const p = startInternal(startGenRef.current);
+    startPromiseRef.current = p;
+    const clear = () => {
+      if (startPromiseRef.current === p) startPromiseRef.current = null;
+    };
+    p.then(clear, clear);
+    return p;
+  }, [startInternal]);
+
   const retryTracking = useCallback(async () => {
-    await startTracking();
+    await startTracking(startGenRef.current);
   }, [startTracking]);
 
   // Brightness + quality sampling, twice a second (not per frame).

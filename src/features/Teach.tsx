@@ -35,6 +35,20 @@ export default function Teach() {
   const gallery = useRef<UserSignGallery | null>(null);
   const collecting = useRef<Float32Array[]>([]);
   const lastTestAt = useRef(0);
+  /** recordSample's countdown/collect/finish timer ids, so unmount can
+   *  cancel a recording in flight instead of leaking the intervals and
+   *  firing setState on a dead component. */
+  const recordTimers = useRef<{ countdown?: number; collect?: number; finish?: number }>({});
+
+  const clearRecordTimers = useCallback(() => {
+    const t = recordTimers.current;
+    if (t.countdown !== undefined) window.clearInterval(t.countdown);
+    if (t.collect !== undefined) window.clearInterval(t.collect);
+    if (t.finish !== undefined) window.clearTimeout(t.finish);
+    recordTimers.current = {};
+  }, []);
+
+  useEffect(() => clearRecordTimers, [clearRecordTimers]);
 
   const refreshList = useCallback(() => {
     if (gallery.current) setSignList(gallery.current.list());
@@ -65,24 +79,31 @@ export default function Teach() {
     setConflict(null);
     let n = 3;
     setCountdown(n);
-    const iv = window.setInterval(() => {
+    recordTimers.current.countdown = window.setInterval(() => {
       n--;
       if (n > 0) {
         setCountdown(n);
         return;
       }
-      window.clearInterval(iv);
+      if (recordTimers.current.countdown !== undefined) {
+        window.clearInterval(recordTimers.current.countdown);
+        recordTimers.current.countdown = undefined;
+      }
       setCountdown(null);
       setRecording(true);
       collecting.current = [];
-      const collectIv = window.setInterval(() => {
+      recordTimers.current.collect = window.setInterval(() => {
         const hand = tracking.handsRef.current[0];
         if (hand && hand.score >= 0.6) {
           collecting.current.push(normalize(hand.lm, hand.handedness));
         }
       }, 50);
-      window.setTimeout(() => {
-        window.clearInterval(collectIv);
+      recordTimers.current.finish = window.setTimeout(() => {
+        if (recordTimers.current.collect !== undefined) {
+          window.clearInterval(recordTimers.current.collect);
+          recordTimers.current.collect = undefined;
+        }
+        recordTimers.current.finish = undefined;
         setRecording(false);
         const frames = collecting.current;
         if (frames.length >= 5) {

@@ -57,6 +57,7 @@ export default function Converse() {
   const [calStatus, setCalStatus] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
+  const [listenNote, setListenNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
   const undoStack = useRef<string[][]>([]);
@@ -68,6 +69,10 @@ export default function Converse() {
   const lastMotionCheck = useRef(0);
   const lastMotionLabel = useRef<string | null>(null);
   const listenHandle = useRef<{ stop(): void } | null>(null);
+  /** True when WE asked recognition to stop (toggle off / unmount), so
+   *  the onend/onerror that Chrome fires in response can be ignored
+   *  instead of being mistaken for a spontaneous failure. */
+  const listenStopRequested = useRef(false);
   const customGallery = useRef<UserSignGallery | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
 
@@ -302,24 +307,64 @@ export default function Converse() {
 
   const toggleMic = () => {
     if (listening) {
+      listenStopRequested.current = true;
       listenHandle.current?.stop();
+      listenHandle.current = null;
       setListening(false);
       return;
     }
-    const handle = startListening({ lang: 'en-US' }, (text, final) => {
-      if (final) {
-        setInterim('');
-        setListening(false);
-        deliverSpeech(text);
-      } else {
-        setInterim(text);
-      }
-    });
+    setListenNote(null);
+    listenStopRequested.current = false;
+    const handle = startListening(
+      { lang: 'en-US' },
+      (text, final) => {
+        if (final) {
+          setInterim('');
+          setListening(false);
+          listenHandle.current = null;
+          deliverSpeech(text);
+        } else {
+          setInterim(text);
+        }
+      },
+      {
+        // Recognition ended on its own (silence, or right after an
+        // error): the button must stop claiming we are listening.
+        onEnd: () => {
+          if (listenStopRequested.current) return;
+          listenHandle.current = null;
+          setListening(false);
+        },
+        onError: (error) => {
+          if (listenStopRequested.current) return;
+          listenHandle.current = null;
+          setListening(false);
+          setInterim('');
+          if (error !== 'aborted') {
+            setListenNote(
+              error === 'not-allowed'
+                ? 'Microphone is blocked. Check the browser’s microphone permission, or type instead.'
+                : 'Didn’t catch that — try again.',
+            );
+          }
+        },
+      },
+    );
     if (handle) {
       listenHandle.current = handle;
       setListening(true);
     }
   };
+
+  // Leaving the page must never leave the microphone live.
+  useEffect(
+    () => () => {
+      listenStopRequested.current = true;
+      listenHandle.current?.stop();
+      listenHandle.current = null;
+    },
+    [],
+  );
 
   const calibrateFace = () => {
     setCalStatus('Look at the camera with a relaxed face…');
@@ -513,6 +558,11 @@ export default function Converse() {
                     {listening ? 'Stop listening' : 'Tap and speak'}
                   </Button>
                   {interim && <p className="text-lg text-muted">{interim}</p>}
+                  {listenNote && !listening && (
+                    <p className="font-bold text-accent" role="status">
+                      {listenNote}
+                    </p>
+                  )}
                   <p className="text-muted">
                     Say something, and the avatar will sign it back.
                   </p>
