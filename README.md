@@ -43,6 +43,13 @@ cd mcp-server && npm install && npm run build
 
 Optional server config (Vercel environment variables, see `.env.example`): `LLM_API_KEY`, `LLM_MODEL`, `LLM_API_BASE` for LLM sentence polish. Without them the app is fully functional on rules alone.
 
+## Rate limiting in production
+
+The `/api/*` functions limit each IP to 20 requests per minute (spec 8.2). How exact that limit is depends on the deployment:
+
+- **With a shared store connected** — set `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Vercel KV) or `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (Upstash Redis) in the Vercel project environment. The counter then lives in the store, and the 20/min/IP limit is **exact across all serverless instances**. If the store errors or times out on a request, that request degrades to the in-memory guard below instead of failing.
+- **Without a store** the limiter is a per-instance in-memory **best-effort burst guard**: serverless instances are ephemeral and one IP's requests spread across them, so the effective ceiling is higher than 20/min. That is the current state of the public deployment — no store is connected yet. Connecting a free Vercel KV / Upstash database and setting the two env vars above is all it takes to make the limit exact; no code change is needed.
+
 ## Privacy
 
 Camera frames are processed on-device and never uploaded, recorded or stored. The only data that persists is what the user creates deliberately: preferences, custom signs (IndexedDB) and learn progress — all local, all deletable from Settings in one tap. The `/api/*` functions receive only the text tokens of a finished sentence, never images.

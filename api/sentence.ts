@@ -29,7 +29,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     });
     return;
   }
-  const limit = checkRateLimit(clientIp(req));
+  const limit = await checkRateLimit(clientIp(req));
   if (limit.limited) {
     res.status(429).json({
       error: { code: 'RATE_LIMITED', retryAfterSec: limit.retryAfterSec },
