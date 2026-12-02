@@ -1,5 +1,8 @@
 // POST /api/sentence — spec 8.2.
-// validate (zod) -> rate-limit -> LLM (2.5 s) -> fidelity check -> rules.
+// validate (zod) -> rate-limit -> LLM (5 s) -> fidelity check -> rules.
+// ANY LLM failure degrades to the rules sentence with 200 — never a 502:
+// the configured model is a free tier that is often slow or rate-limited,
+// and the user is waiting on Send with a correct rules answer in hand.
 import {
   buildSentence,
   sentencePreservesTokens,
@@ -57,17 +60,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       context: parsed.data.context,
     }),
   );
-  if (content === null) {
-    res.status(502).json({ error: { code: 'UPSTREAM_FAILED' } });
-    return;
+  if (content !== null) {
+    const json = parseLlmJson(content);
+    const sentence = json && typeof json['sentence'] === 'string' ? (json['sentence'] as string) : null;
+    // Fidelity check (spec 7.5/8.2): every content token's lemma must survive,
+    // <= 200 chars, no new facts we can detect. Fail -> rules sentence.
+    if (sentence && sentence.length <= 200 && sentencePreservesTokens(sentence, tokens)) {
+      res.status(200).json({ sentence, source: 'llm', latencyMs: Date.now() - started });
+      return;
+    }
   }
-  const json = parseLlmJson(content);
-  const sentence = json && typeof json['sentence'] === 'string' ? (json['sentence'] as string) : null;
-  // Fidelity check (spec 7.5/8.2): every content token's lemma must survive,
-  // <= 200 chars, no new facts we can detect. Fail -> rules sentence.
-  if (sentence && sentence.length <= 200 && sentencePreservesTokens(sentence, tokens)) {
-    res.status(200).json({ sentence, source: 'llm', latencyMs: Date.now() - started });
-    return;
-  }
+  // LLM unreachable/timed out (null), unparseable, or fidelity-failed:
+  // fall back to the rules sentence — an upstream LLM problem is never
+  // surfaced to the client as an error.
   res.status(200).json(rulesResult());
 }

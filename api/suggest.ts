@@ -48,18 +48,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     SUGGEST_SYSTEM_PROMPT,
     JSON.stringify({ partial, context: parsed.data.context }),
   );
-  if (content === null) {
-    res.status(502).json({ error: { code: 'UPSTREAM_FAILED' } });
-    return;
+  if (content !== null) {
+    const json = parseLlmJson(content);
+    const raw = json && Array.isArray(json['suggestions']) ? (json['suggestions'] as unknown[]) : null;
+    const suggestions = raw
+      ? raw.filter((s): s is string => typeof s === 'string' && s.length <= 120).slice(0, 4)
+      : [];
+    if (suggestions.length > 0) {
+      res.status(200).json({ suggestions, source: 'llm' });
+      return;
+    }
   }
-  const json = parseLlmJson(content);
-  const raw = json && Array.isArray(json['suggestions']) ? (json['suggestions'] as unknown[]) : null;
-  const suggestions = raw
-    ? raw.filter((s): s is string => typeof s === 'string' && s.length <= 120).slice(0, 4)
-    : [];
-  if (suggestions.length > 0) {
-    res.status(200).json({ suggestions, source: 'llm' });
-    return;
-  }
+  // LLM unreachable/timed out (null) or unusable reply: fall back to the
+  // rules suggestions — an upstream LLM problem is never a client error.
   res.status(200).json(rulesResult());
 }

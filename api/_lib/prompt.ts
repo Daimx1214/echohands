@@ -18,8 +18,11 @@ export function llmConfigured(): boolean {
 }
 
 /**
- * One chat completion with a hard 2.5 s timeout. Returns the message content
- * or null on any failure (callers decide between 502 and rules fallback).
+ * One chat completion with a hard 5 s timeout. Returns the message content
+ * or null on any failure (callers always fall back to the rules result).
+ * Timeout budget: the browser client waits up to 6 s (llm-client.ts), so
+ * the server gives the LLM 5 s — enough headroom for a slow free-tier
+ * model while keeping the total wait on Send under ~6 s.
  */
 export async function callLlm(
   system: string,
@@ -45,7 +48,7 @@ export async function callLlm(
         temperature: 0.2,
         max_tokens: 200,
       }),
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {

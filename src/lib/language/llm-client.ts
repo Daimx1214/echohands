@@ -1,5 +1,6 @@
 // LLM client — spec 8.2/8.3 client side. Only gloss tokens/text ever leave
-// the device (never video). Timeout 2.5 s; any failure, offline state, or a
+// the device (never video). Timeout 6 s (the server allows the LLM itself
+// 5 s — see api/_lib/prompt.ts); any failure, offline state, or a
 // fidelity-check failure silently falls back to the rule-based builders.
 import { buildSentence, sentencePreservesTokens } from './sentence-rules';
 import { ruleSuggestions } from './suggestions';
@@ -14,7 +15,7 @@ export interface SentenceResult {
   source: 'llm' | 'rules';
 }
 
-const TIMEOUT_MS = 2500;
+const TIMEOUT_MS = 6000;
 
 async function postJson(path: string, body: unknown): Promise<unknown | null> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;

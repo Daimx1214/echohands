@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sentenceHandler from '../../api/sentence';
 import suggestHandler from '../../api/suggest';
 import type { ApiRequest, ApiResponse } from '../../api/_lib/http';
 
 // No LLM_API_KEY is set in the test environment, so the handlers must use
 // the rules path (spec 8.2: no key = rules only). Error shapes are checked
-// exactly as the spec defines them.
+// exactly as the spec defines them. The "LLM configured" blocks at the end
+// set a key temporarily and mock fetch: an upstream LLM failure must still
+// degrade to rules with 200 — never a 502 (regression: a slow free-tier
+// model made every live call 502 once a key was configured).
 
 interface MockRes {
   code: number;
@@ -130,5 +133,113 @@ describe('POST /api/suggest (spec 8.3)', () => {
     const { res, out } = mockRes();
     await suggestHandler(req({ partial: 'nope', context: {} }), res);
     expect(out.code).toBe(400);
+  });
+});
+
+// --- LLM configured: upstream failure must degrade to rules, never 502 ---
+
+function llmFetch(content: string) {
+  return vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content } }] }),
+  }));
+}
+
+describe('LLM configured (key set, fetch mocked)', () => {
+  beforeEach(() => {
+    process.env['LLM_API_KEY'] = 'test-key-not-real';
+  });
+  afterEach(() => {
+    delete process.env['LLM_API_KEY'];
+    vi.unstubAllGlobals();
+  });
+
+  it('sentence: fetch rejects (network failure) -> 200 rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('network down');
+    }));
+    const { res, out } = mockRes();
+    await sentenceHandler(req(VALID), res);
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({
+      sentence: 'Hello, my name is Daim and I need help.',
+      source: 'rules',
+    });
+  });
+
+  it('sentence: fetch times out (AbortSignal) -> 200 rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }));
+    const { res, out } = mockRes();
+    await sentenceHandler(req(VALID), res);
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ source: 'rules' });
+  });
+
+  it('sentence: upstream HTTP 503 -> 200 rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    const { res, out } = mockRes();
+    await sentenceHandler(req(VALID), res);
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ source: 'rules' });
+  });
+
+  it('sentence: unparseable LLM reply -> 200 rules', async () => {
+    vi.stubGlobal('fetch', llmFetch('not json at all'));
+    const { res, out } = mockRes();
+    await sentenceHandler(req(VALID), res);
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ source: 'rules' });
+  });
+
+  it('sentence: healthy LLM reply -> 200 source llm (positive control)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      llmFetch(JSON.stringify({ sentence: 'Hello, my name is Daim and I need help.' })),
+    );
+    const { res, out } = mockRes();
+    await sentenceHandler(req(VALID), res);
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ source: 'llm' });
+  });
+
+  it('suggest: fetch rejects (network failure) -> 200 rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('network down');
+    }));
+    const { res, out } = mockRes();
+    await suggestHandler(
+      req({ partial: ['ME', 'NEED'], context: { role: 'general', history: [] } }),
+      res,
+    );
+    expect(out.code).toBe(200);
+    const payload = out.payload as { suggestions: string[]; source: string };
+    expect(payload.source).toBe('rules');
+    expect(payload.suggestions.length).toBeGreaterThan(0);
+  });
+
+  it('suggest: fetch times out (AbortSignal) -> 200 rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }));
+    const { res, out } = mockRes();
+    await suggestHandler(
+      req({ partial: ['ME', 'NEED'], context: { role: 'general', history: [] } }),
+      res,
+    );
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ source: 'rules' });
+  });
+
+  it('suggest: healthy LLM reply -> 200 source llm (positive control)', async () => {
+    vi.stubGlobal('fetch', llmFetch(JSON.stringify({ suggestions: ['I need water please'] })));
+    const { res, out } = mockRes();
+    await suggestHandler(
+      req({ partial: ['ME', 'NEED'], context: { role: 'general', history: [] } }),
+      res,
+    );
+    expect(out.code).toBe(200);
+    expect(out.payload).toMatchObject({ suggestions: ['I need water please'], source: 'llm' });
   });
 });
