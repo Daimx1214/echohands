@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Hand, LoaderCircle, SunDim, TriangleAlert, VideoOff } from 'lucide-react';
+import { Hand, LoaderCircle, MoveDiagonal, SunDim, TriangleAlert, VideoOff } from 'lucide-react';
 import type { HandTracking } from '../hooks/useHandTracking';
 import { HAND_CONNECTIONS } from '../lib/vision/types';
 
@@ -16,6 +16,21 @@ interface CameraStageProps {
 export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { videoRef, handsRef, status, loadProgress, handPresent, qualityIssue } = tracking;
+  /** Skeleton colour, read from the --overlay token ONCE per mount (and
+   *  on resize) — reading getComputedStyle on every animation frame was
+   *  pure waste; the token does not change between frames. */
+  const overlayRef = useRef('#F2B84B');
+
+  useEffect(() => {
+    const read = () => {
+      overlayRef.current =
+        getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim() ||
+        '#F2B84B';
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
 
   // Draw the skeleton from the per-frame ref — no React re-render per frame.
   useEffect(() => {
@@ -33,9 +48,7 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
       if (!ctx) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!showSkeleton) return;
-      const overlay =
-        getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim() ||
-        '#F2B84B';
+      const overlay = overlayRef.current;
       ctx.strokeStyle = overlay;
       ctx.fillStyle = overlay;
       ctx.lineWidth = Math.max(2, canvas.width / 320);
@@ -70,7 +83,9 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
         text: `Loading models ${loadProgress}%`,
       };
     }
-    if (status === 'denied' || status === 'error' || status === 'unsupported') {
+    // Idle means the camera was never started (or was stopped): the chip
+    // must say so, not claim "No hand" as if it were looking for one.
+    if (status === 'idle' || status === 'denied' || status === 'error' || status === 'unsupported') {
       return { icon: <VideoOff aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Camera off' };
     }
     if (status === 'camera-only') {
@@ -82,6 +97,9 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
     if (qualityIssue === 'low-light' || qualityIssue === 'too-dark') {
       return { icon: <SunDim aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Low light' };
     }
+    if (qualityIssue === 'too-far') {
+      return { icon: <MoveDiagonal aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Move closer' };
+    }
     if (handPresent) {
       return { icon: <Hand aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Hand found' };
     }
@@ -89,7 +107,9 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
   })();
 
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-card border border-line bg-ink lg:aspect-video">
+    // Fixed near-black in BOTH themes: bg-ink flips to near-white in the
+    // dark theme, which left a bright white box around the video.
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-card border border-line bg-[#17191C] lg:aspect-video">
       <video
         ref={videoRef}
         playsInline

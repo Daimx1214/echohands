@@ -34,6 +34,14 @@ export default function LearnList() {
     [query, category],
   );
 
+  // Search filters the letter grid too — it used to filter only word
+  // signs, leaving all 26 letters on screen whatever was typed.
+  const letters = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return LETTERS;
+    return LETTERS.filter((l) => l.toLowerCase().includes(q));
+  }, [query]);
+
   const dots = (filled: number) => (
     <span aria-label={`${filled} of 3 practice passes`} className="inline-flex gap-1">
       {[0, 1, 2].map((i) => (
@@ -102,7 +110,7 @@ export default function LearnList() {
       <section aria-label="Fingerspelling letters">
         <h2 className="mb-3 text-xl font-bold">Fingerspelling A–Z</h2>
         <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 lg:grid-cols-9">
-          {LETTERS.map((letter) => (
+          {letters.map((letter) => (
             <Link
               key={letter}
               to={`/learn/letter-${letter}`}
@@ -113,6 +121,7 @@ export default function LearnList() {
             </Link>
           ))}
         </div>
+        {letters.length === 0 && <p className="text-muted">No letters match that search.</p>}
       </section>
     </div>
   );

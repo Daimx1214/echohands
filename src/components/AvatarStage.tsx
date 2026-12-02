@@ -9,6 +9,7 @@ import {
 import { WORD_POSES } from '../lib/avatar/poses';
 import { poseToLandmarks } from '../lib/vision/handModel';
 import { HAND_CONNECTIONS, type Landmark } from '../lib/vision/types';
+import { useAppStore } from '../app/store';
 import { Button } from './Button';
 
 interface AvatarStageProps {
@@ -39,55 +40,81 @@ export function AvatarStage({
   onDone,
   showControls = true,
 }: AvatarStageProps) {
+  // The Settings avatar-speed preference is the DEFAULT playback speed
+  // everywhere the avatar plays; the on-stage buttons adjust it locally
+  // from there (and follow the preference when it changes in Settings).
+  const prefSpeed = useAppStore((s) => s.prefs.avatarSpeed);
   const [sample, setSample] = useState<PlanSample>({ lm: null, caption: '', done: false });
-  const [speed, setSpeed] = useState<number>(1);
+  const [speed, setSpeed] = useState<number>(prefSpeed);
   const [paused, setPaused] = useState(false);
   const [localKey, setLocalKey] = useState(0);
   const pausedAt = useRef<number | null>(null);
   const elapsedBeforePause = useRef(0);
   const doneFired = useRef(false);
+  /** Speed as a ref so playback loops read the CURRENT speed without
+   *  the effect re-running — a speed change must never restart a plan. */
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+
+  useEffect(() => {
+    setSpeed(prefSpeed);
+  }, [prefSpeed]);
 
   // Plan playback.
   useEffect(() => {
     if (!plan || plan.length === 0) return;
     doneFired.current = false;
     elapsedBeforePause.current = 0;
+    pausedAt.current = null;
     setPaused(false);
     let raf = 0;
     const start = performance.now();
     const tick = () => {
-      raf = requestAnimationFrame(tick);
-      if (pausedAt.current !== null) return;
-      const elapsed = performance.now() - start - elapsedBeforePause.current;
-      const s = samplePlan(plan, elapsed, speed);
-      setSample(s);
-      if (s.done && !doneFired.current) {
-        doneFired.current = true;
-        onDone?.();
+      if (pausedAt.current !== null) {
+        raf = requestAnimationFrame(tick);
+        return;
       }
+      const elapsed = performance.now() - start - elapsedBeforePause.current;
+      const s = samplePlan(plan, elapsed, speedRef.current);
+      setSample(s);
+      if (s.done) {
+        // Plan finished: fire onDone once and STOP rendering — the old
+        // loop kept scheduling rAF (and re-sampling) forever.
+        if (!doneFired.current) {
+          doneFired.current = true;
+          onDone?.();
+        }
+        return;
+      }
+      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan, playKey, localKey, speed]);
+  }, [plan, playKey, localKey]);
 
   // Looping single-sign preview (Learn target, Dictionary playback).
+  // Pause and Replay work here too: elapsed time accumulates only while
+  // not paused, and localKey (the Replay button) restarts the loop.
   useEffect(() => {
     if (plan || !loopSignId) return;
     const single: PlanItem[] = [
       { type: 'sign', id: loopSignId, ms: 1000 },
     ];
-    const total = planDurationMs(single, speed) + 350;
     let raf = 0;
-    const start = performance.now();
+    let last = performance.now();
+    let elapsed = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const elapsed = (performance.now() - start) % total;
-      setSample(samplePlan(single, elapsed, speed));
+      const now = performance.now();
+      if (pausedAt.current === null) elapsed += now - last;
+      last = now;
+      const total = planDurationMs(single, speedRef.current) + 350;
+      setSample(samplePlan(single, elapsed % total, speedRef.current));
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [plan, loopSignId, speed]);
+  }, [plan, loopSignId, localKey]);
 
   const togglePause = () => {
     if (paused) {

@@ -77,6 +77,7 @@ export async function clearAllUserData(): Promise<void> {
   try {
     localStorage.removeItem('echohands:prefs');
     localStorage.removeItem('echohands:learn-progress');
+    localStorage.removeItem('echohands:converse-messages');
   } catch {
     // localStorage may be blocked; prefs fall back to defaults anyway.
   }

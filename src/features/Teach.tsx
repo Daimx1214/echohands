@@ -8,7 +8,9 @@ import { buildStaticGallery } from '../data/gallery';
 import { gate } from '../lib/classify/gate';
 import {
   UserSignGallery,
+  downloadSignsBackup,
   meanSimilarity,
+  signConflict,
 } from '../lib/classify/fewshot';
 import { KnnClassifier, type KnnSample } from '../lib/classify/static-knn';
 import { normalize } from '../lib/vision/normalize';
@@ -30,6 +32,11 @@ export default function Teach() {
   const [testResult, setTestResult] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Why the last recording produced no sample — a recording that
+   *  captured too few usable frames used to fail SILENTLY, leaving the
+   *  user pressing Record with no idea nothing was being kept. */
+  const [recordMsg, setRecordMsg] = useState<string | null>(null);
   const [dbOk, setDbOk] = useState(true);
   const [signList, setSignList] = useState<{ label: string; count: number }[]>([]);
   const gallery = useRef<UserSignGallery | null>(null);
@@ -76,7 +83,9 @@ export default function Teach() {
   const recordSample = () => {
     if (samples.length >= 5 || countdown !== null || recording) return;
     setSavedMsg(null);
+    setSaveError(null);
     setConflict(null);
+    setRecordMsg(null);
     let n = 3;
     setCountdown(n);
     recordTimers.current.countdown = window.setInterval(() => {
@@ -94,7 +103,9 @@ export default function Teach() {
       collecting.current = [];
       recordTimers.current.collect = window.setInterval(() => {
         const hand = tracking.handsRef.current[0];
-        if (hand && hand.score >= 0.6) {
+        // Landmarks present = hand detected. (HandFrame.score is the
+        // handedness label's confidence, not detection quality.)
+        if (hand) {
           collecting.current.push(normalize(hand.lm, hand.handedness));
         }
       }, 50);
@@ -113,6 +124,12 @@ export default function Teach() {
             for (let i = 0; i < dim; i++) avg[i] = (avg[i] ?? 0) + fr[i]! / frames.length;
           }
           setSamples((prev) => [...prev, avg]);
+        } else {
+          // Too few usable frames: SAY so, with the likely fix, instead
+          // of silently throwing the recording away.
+          setRecordMsg(
+            'Not enough clear frames — hold your hand steady in the light and try again.',
+          );
         }
       }, 1500);
     }, 700);
@@ -126,7 +143,7 @@ export default function Teach() {
       if (now - lastTestAt.current < 250) return;
       lastTestAt.current = now;
       const hand = hands[0];
-      if (!hand || hand.score < 0.6) {
+      if (!hand) {
         setTestResult(null);
         return;
       }
@@ -165,26 +182,48 @@ export default function Teach() {
   const save = async () => {
     const clean = label.trim().toUpperCase();
     if (!clean || samples.length < 3 || !gallery.current) return;
-    // Conflict warning (spec 5.3): very close to an existing sign (> 0.9).
+    setSaveError(null);
+    // Conflict warning (spec 5.3/7.3): the new sign is as close to an
+    // existing sign as that sign's own samples are to each other
+    // (signConflict — 1.3x the existing sign's intra-class spread). The
+    // old absolute similarity line (> 0.9 against the synthetic starter
+    // gallery) was calibrated to nothing and could not be trusted.
     if (!conflict) {
-      let worst: { label: string; sim: number } | null = null;
+      let worst: { label: string; dist: number } | null = null;
+      const consider = (
+        l: string,
+        vecs: Float32Array[],
+      ): { label: string; dist: number } | null =>
+        signConflict(samples, vecs)
+          ? { label: l, dist: 1 - meanSimilarity(samples, vecs) }
+          : null;
       for (const [l, vecs] of starterByLabel) {
-        const sim = meanSimilarity(samples, vecs.slice(0, 24));
-        if (!worst || sim > worst.sim) worst = { label: l, sim };
+        const hit = consider(l, vecs.slice(0, 24));
+        if (hit && (!worst || hit.dist < worst.dist)) worst = hit;
       }
       for (const { label: l } of gallery.current.list()) {
         if (l === clean) continue;
-        const sim = meanSimilarity(samples, gallery.current.samplesOf(l));
-        if (!worst || sim > worst.sim) worst = { label: l, sim };
+        const hit = consider(l, gallery.current.samplesOf(l));
+        if (hit && (!worst || hit.dist < worst.dist)) worst = hit;
       }
-      if (worst && worst.sim > 0.9) {
+      if (worst) {
         setConflict(
           `This sign looks very close to "${worst.label}". It may get confused with it. Save it anyway?`,
         );
         return;
       }
     }
-    await gallery.current.add(clean, samples);
+    const saved = await gallery.current.add(clean, samples);
+    if (!saved) {
+      // Persistence failed (storage blocked/full): the sign exists only
+      // in memory. Say so plainly — never announce a save that did not
+      // happen — and keep the samples so the user can retry.
+      setSavedMsg(null);
+      setSaveError(
+        `"${clean}" could NOT be saved on this device — local storage is unavailable or full. It will be gone when you leave this page.`,
+      );
+      return;
+    }
     setSamples([]);
     setLabel('');
     setConflict(null);
@@ -193,19 +232,7 @@ export default function Teach() {
   };
 
   const exportJson = () => {
-    if (!gallery.current) return;
-    const data = gallery.current.list().map(({ label: l }) => ({
-      label: l,
-      kind: 'custom',
-      samples: gallery.current!.samplesOf(l).map((v) => Array.from(v)),
-    }));
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'echohands-my-signs.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (gallery.current) downloadSignsBackup(gallery.current);
   };
 
   return (
@@ -300,10 +327,12 @@ export default function Teach() {
               </Button>
             )}
           </div>
+          {recordMsg && <StatusBanner tone="warn" message={recordMsg} />}
           {conflict && (
             <StatusBanner tone="warn" message={conflict} actionLabel="Save anyway" onAction={() => void save()} />
           )}
           {savedMsg && <StatusBanner tone="info" message={savedMsg} />}
+          {saveError && <StatusBanner tone="error" message={saveError} />}
           <Button
             onClick={() => void save()}
             disabled={label.trim().length === 0 || samples.length < 3 || !dbOk}

@@ -25,7 +25,12 @@ export function ruleSuggestions(
     if (entry.role !== 'any' && entry.role !== role) continue;
     const after = entry.after.map(norm);
     if (after.length > partial.length) continue;
-    const matches = after.every((t, i) => partial[i] === t);
+    // Suffix match: the entry fires when its `after` sequence is how the
+    // current signing ENDS, not only when it is the whole conversation
+    // from token 0. (Prefix-only matching left the bar empty whenever
+    // anything — a greeting, a name — came before the phrase.)
+    const start = partial.length - after.length;
+    const matches = after.every((t, i) => partial[start + i] === t);
     if (matches && !out.includes(entry.text)) out.push(entry.text);
     if (out.length >= limit) break;
   }

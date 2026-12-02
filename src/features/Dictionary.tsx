@@ -24,6 +24,10 @@ function spellPlan(text: string): PlanItem[] {
     .toUpperCase()
     .split(/\s+/)
     .filter(Boolean)
+    // Apostrophes are not letters: strip them so they cannot burn a
+    // blank fingerspell slot (same rule as planSigns in animator.ts).
+    .map((word) => word.replace(/'/g, ''))
+    .filter(Boolean)
     .map((word) => ({ type: 'spell' as const, id: word, ms: word.length * FINGERSPELL_MS }));
 }
 
@@ -70,7 +74,14 @@ export default function Dictionary() {
             <Search aria-hidden className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" strokeWidth={1.75} />
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                // The selection (and its "Fingerspell …" button beside the
+                // avatar) is a product of searching: clearing the search
+                // must clear it too, or a stale button for the old result
+                // lingers next to an empty query.
+                if (e.target.value === '') setSelected(null);
+              }}
               placeholder="Search a word or category"
               aria-label="Search the dictionary"
               className="min-h-[48px] w-full rounded-card border border-line bg-surface pl-10 pr-3 text-base"

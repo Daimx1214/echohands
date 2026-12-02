@@ -39,6 +39,18 @@ export default function Emergency() {
     setPlayKey((k) => k + 1);
   };
 
+  /** Back must never dead-end: on a deep link (or a fresh tab) there is
+   *  no in-app history to go back to, so fall back to Home. React Router
+   *  records the history index in history.state.idx. */
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) navigate(-1);
+    else navigate('/');
+  };
+
+  const callLinkCls =
+    'transition-state inline-flex min-h-[44px] items-center justify-center gap-2 rounded-card border px-4 py-2 text-[15px] font-bold';
+
   return (
     <div className="flex flex-col gap-5">
       <section className="rounded-card border-2 border-danger bg-surface p-5">
@@ -54,7 +66,22 @@ export default function Emergency() {
             <Volume2 aria-hidden className="h-5 w-5" strokeWidth={1.75} />
             Speak again
           </Button>
-          <Button variant="secondary" onClick={() => navigate(-1)}>
+          {/* Real call actions (tel: links) — the page used to only SAY
+              "please call", with nothing tappable to place the call. */}
+          <a href="tel:1122" className={`${callLinkCls} border-danger bg-danger text-on-danger`}>
+            <PhoneCall aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+            Call 1122
+          </a>
+          {phone.trim() && (
+            <a
+              href={`tel:${phone.replace(/[\s()-]/g, '')}`}
+              className={`${callLinkCls} border-line bg-surface text-ink`}
+            >
+              <PhoneCall aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+              Call {phone.trim()}
+            </a>
+          )}
+          <Button variant="secondary" onClick={goBack}>
             Back
           </Button>
         </div>

@@ -12,8 +12,14 @@ export interface DtwTemplate {
 export const SEQUENCE_LENGTH = 32;
 
 function frameDistance(a: Float32Array, b: Float32Array): number {
+  // Deliberate guard: vectors of different lengths are incomparable.
+  // Every motion vector is FEATURE_LENGTH + 3 by construction (see
+  // motionVector), so a length mismatch means corrupt input — returning
+  // Infinity makes DTW treat the pairing as maximally distant instead of
+  // silently comparing only the shared prefix and inventing a match.
+  if (a.length !== b.length) return Number.POSITIVE_INFINITY;
   let sum = 0;
-  const n = Math.min(a.length, b.length);
+  const n = a.length;
   for (let i = 0; i < n; i++) {
     const d = a[i]! - b[i]!;
     // Motion vectors append the wrist trajectory at dims 68..70. It is only

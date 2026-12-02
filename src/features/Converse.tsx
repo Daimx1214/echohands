@@ -36,6 +36,27 @@ type SignSubMode = 'signs' | 'spell';
 
 let msgId = 0;
 
+/** Conversation history survives navigation (and reloads) via
+ *  localStorage — it used to live only in component state, so leaving
+ *  the page erased the whole conversation. Capped at the most recent
+ *  50 messages; text only, stored on this device like everything else. */
+const MESSAGES_KEY = 'echohands:converse-messages';
+const MAX_STORED_MESSAGES = 50;
+
+function loadStoredMessages(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(MESSAGES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ChatMessage[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((m) => m && typeof m.text === 'string' && typeof m.id === 'number')
+      .slice(-MAX_STORED_MESSAGES);
+  } catch {
+    return [];
+  }
+}
+
 export default function Converse() {
   const prefs = useAppStore((s) => s.prefs);
   const setPrefs = useAppStore((s) => s.setPrefs);
@@ -45,7 +66,12 @@ export default function Converse() {
   const [subMode, setSubMode] = useState<SignSubMode>('signs');
   const [cameraOn, setCameraOn] = useState(false);
   const [tokens, setTokens] = useState<string[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const stored = loadStoredMessages();
+    // New messages must not reuse ids of restored ones (React keys).
+    msgId = stored.reduce((max, m) => Math.max(max, m.id), 0);
+    return stored;
+  });
   const [caption, setCaption] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
@@ -61,6 +87,12 @@ export default function Converse() {
   const [typed, setTyped] = useState('');
 
   const undoStack = useRef<string[][]>([]);
+  /** Mirror of `tokens` for code that runs outside React renders (the
+   *  per-frame recognition effect). The undo history is built from this
+   *  ref: building it from the `tokens` state captured by a stale
+   *  closure made Undo restore the WRONG token list after signing. */
+  const tokensRef = useRef<string[]>([]);
+  const [undoDepth, setUndoDepth] = useState(0);
   const detector = useRef(new QuestionDetector());
   const letterSmoother = useRef(new TokenSmoother());
   const wordSmoother = useRef(new TokenSmoother());
@@ -106,17 +138,39 @@ export default function Converse() {
     [customVersion],
   );
 
+  // Persist the conversation whenever it changes (item: history used to
+  // be lost on navigation).
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        MESSAGES_KEY,
+        JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)),
+      );
+    } catch {
+      // Blocked storage: the conversation simply will not persist.
+    }
+  }, [messages]);
+
   // ---- Token helpers ----
+  /** Every token mutation goes through here so state and ref never drift. */
+  const commitTokens = useCallback((next: string[]) => {
+    tokensRef.current = next;
+    setTokens(next);
+  }, []);
+
+  /** Snapshot the CURRENT token list (from the ref — always exact, even
+   *  when called from a frame-effect closure created renders ago). */
   const pushUndo = useCallback(() => {
-    undoStack.current = [...undoStack.current.slice(-49), tokens];
-  }, [tokens]);
+    undoStack.current = [...undoStack.current.slice(-49), tokensRef.current];
+    setUndoDepth(undoStack.current.length);
+  }, []);
 
   const addToken = useCallback(
     (label: string) => {
       pushUndo();
-      setTokens((prev) => [...prev, label]);
+      commitTokens([...tokensRef.current, label]);
     },
-    [pushUndo],
+    [pushUndo, commitTokens],
   );
 
   const flushSpellWord = useCallback(() => {
@@ -143,7 +197,10 @@ export default function Converse() {
       const hand = hands[0];
       const smoother = subMode === 'spell' ? letterSmoother.current : wordSmoother.current;
 
-      if (!hand || hand.score < 0.6) {
+      // Presence of landmarks IS detection. HandFrame.score is the
+      // handedness label's confidence, not a detection score — gating on
+      // it dropped visible, classifiable hands.
+      if (!hand) {
         const ev = smoother.push(null, now);
         if (ev.wordBoundary && subMode === 'spell') flushSpellWord();
         if (now - (motionBuffer.current[motionBuffer.current.length - 1]?.t ?? 0) > 300) {
@@ -212,6 +269,17 @@ export default function Converse() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraOn, subMode, letterClassifier, wordClassifier, motionClassifier, customClassifier]);
 
+  /** Leaving Sign mode stops the camera: the camera column is only
+   *  shown in Sign mode, and a live camera behind the Speak/Type panels
+   *  would be invisible to the user while still watching them. */
+  const switchMode = (m: Mode) => {
+    if (m !== 'sign' && cameraOn) {
+      tracking.stop();
+      setCameraOn(false);
+    }
+    setMode(m);
+  };
+
   // ---- Camera controls ----
   // The button label must reflect reality: cameraOn only stays true when
   // a live stream actually exists. If start fails, revert immediately so
@@ -255,8 +323,8 @@ export default function Converse() {
     // (in written case, per the token contract in sentence-rules.ts).
     const pending = spellBuffer.current;
     const toSend = pending
-      ? [...tokens, pending.charAt(0) + pending.slice(1).toLowerCase()]
-      : tokens;
+      ? [...tokensRef.current, pending.charAt(0) + pending.slice(1).toLowerCase()]
+      : tokensRef.current;
     if (toSend.length === 0) return;
     spellBuffer.current = '';
     setSpellDisplay('');
@@ -270,8 +338,9 @@ export default function Converse() {
     addMessage('sign', result.sentence);
     setCaption(result.sentence);
     if (speakAloud) void speak(result.sentence, { question });
-    setTokens([]);
+    commitTokens([]);
     undoStack.current = [];
+    setUndoDepth(0);
     setSending(false);
   };
 
@@ -282,13 +351,20 @@ export default function Converse() {
   };
 
   // Suggestions follow the tokens (phrasebook fallback works offline).
+  // Latest-request-wins: each run takes a sequence number and only the
+  // newest run may write state — a slow earlier response used to land
+  // after a newer one and overwrite fresh suggestions with stale ones.
+  const suggestSeq = useRef(0);
   useEffect(() => {
+    const seq = ++suggestSeq.current;
     const id = window.setTimeout(() => {
       void fetchSuggestions(
         tokens,
         { role: prefs.contextRole, history: historyForApi() },
         prefs.smartSentences,
-      ).then(setSuggestions);
+      ).then((list) => {
+        if (suggestSeq.current === seq) setSuggestions(list);
+      });
     }, 300);
     return () => window.clearTimeout(id);
   }, [tokens, prefs.contextRole, prefs.smartSentences, historyForApi]);
@@ -446,7 +522,7 @@ export default function Converse() {
             key={m}
             role="tab"
             aria-selected={mode === m}
-            onClick={() => setMode(m)}
+            onClick={() => switchMode(m)}
             className={`min-h-[44px] px-5 font-bold ${mode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
           >
             {label}
@@ -456,39 +532,57 @@ export default function Converse() {
 
       <div className="grid gap-4 lg:grid-cols-12">
         <section className="flex flex-col gap-3 lg:col-span-5" aria-label="Sign input">
-          <CameraStage tracking={tracking} showSkeleton={prefs.skeletonVisible} />
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={toggleCamera} variant={cameraOn ? 'secondary' : 'primary'}>
-              {cameraOn ? (
-                <CameraOff aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-              ) : (
-                <Camera aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+          {/* The camera column belongs to Sign mode only — in Speak/Type
+              modes it was dead weight occupying half the screen. */}
+          {mode === 'sign' && (
+            <>
+              <CameraStage tracking={tracking} showSkeleton={prefs.skeletonVisible} />
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={toggleCamera} variant={cameraOn ? 'secondary' : 'primary'}>
+                  {cameraOn ? (
+                    <CameraOff aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                  ) : (
+                    <Camera aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                  )}
+                  {cameraOn ? 'Stop camera' : 'Start camera'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setPrefs({ skeletonVisible: !prefs.skeletonVisible })}
+                  aria-pressed={prefs.skeletonVisible}
+                >
+                  Skeleton {prefs.skeletonVisible ? 'on' : 'off'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={calibrateFace}
+                  disabled={!cameraOn || !tracking.faceAvailable}
+                >
+                  <ScanFace aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+                  Calibrate question face
+                </Button>
+              </div>
+              {cameraOn && !tracking.faceAvailable && (
+                <p className="text-muted">
+                  Face tracking is not available right now — the face model
+                  is still loading, or it could not load on this device — so
+                  question-face calibration is off. Signing works as usual;
+                  brow-raise questions just will not be detected.
+                </p>
               )}
-              {cameraOn ? 'Stop camera' : 'Start camera'}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setPrefs({ skeletonVisible: !prefs.skeletonVisible })}
-              aria-pressed={prefs.skeletonVisible}
-            >
-              Skeleton {prefs.skeletonVisible ? 'on' : 'off'}
-            </Button>
-            <Button variant="secondary" onClick={calibrateFace} disabled={!cameraOn}>
-              <ScanFace aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-              Calibrate question face
-            </Button>
-          </div>
-          {calStatus && <p className="text-muted">{calStatus}</p>}
-          {questionLive && (
-            <p className="font-bold text-accent">
-              Question face seen — the sentence will end with ?
-            </p>
-          )}
-          {cameraOn && tracking.status === 'ready' && !tracking.handPresent && (
-            <p className="text-muted">
-              Show your hand to begin. Try spelling H-E-L-L-O in Fingerspell
-              mode.
-            </p>
+              {calStatus && <p className="text-muted">{calStatus}</p>}
+              {questionLive && (
+                <p className="font-bold text-accent">
+                  Question face seen — the sentence will end with ?
+                </p>
+              )}
+              {cameraOn && tracking.status === 'ready' && !tracking.handPresent && (
+                <p className="text-muted">
+                  Show your hand to begin. Try spelling H-E-L-L-O in Fingerspell
+                  mode.
+                </p>
+              )}
+            </>
           )}
 
           {mode === 'sign' && (
@@ -516,14 +610,18 @@ export default function Converse() {
               <TokenStrip
                 tokens={tokens}
                 sending={sending}
+                canUndo={undoDepth > 0}
+                hasPendingWord={spellDisplay !== ''}
                 onRemove={(i) => {
                   pushUndo();
-                  setTokens((prev) => prev.filter((_, idx) => idx !== i));
+                  commitTokens(tokensRef.current.filter((_, idx) => idx !== i));
                 }}
                 onSend={onSend}
                 onClear={() => {
+                  // Snapshot BEFORE clearing (from the ref, so it is the
+                  // exact list) — Undo must be able to bring it all back.
                   pushUndo();
-                  setTokens([]);
+                  commitTokens([]);
                   spellBuffer.current = '';
                   setSpellDisplay('');
                 }}
@@ -531,7 +629,8 @@ export default function Converse() {
                   const prev = undoStack.current[undoStack.current.length - 1];
                   if (prev) {
                     undoStack.current = undoStack.current.slice(0, -1);
-                    setTokens(prev);
+                    setUndoDepth(undoStack.current.length);
+                    commitTokens(prev);
                   }
                 }}
               />

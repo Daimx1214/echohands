@@ -5,7 +5,7 @@
 import { lerpPose, poseToLandmarks, type HandPoseSpec } from '../vision/handModel';
 import type { Landmark } from '../vision/types';
 import signsData from '../../data/signs.json';
-import { WORD_MOTIONS, WORD_POSES, type MotionSpec } from './poses';
+import { NUMBER_POSES, WORD_MOTIONS, WORD_POSES, type MotionSpec } from './poses';
 import { FINGERSPELL_MS, letterPose } from './fingerspell';
 
 export interface PlanItem {
@@ -32,11 +32,40 @@ const ALIASES = new Map<string, string>([
 ]);
 
 const STATIC_SIGN_MS = 750;
+/** How long each digit of a number is held. */
+const NUMBER_MS = 600;
+
+/**
+ * Plan one word that matched no sign: fingerspell its letter runs and
+ * sign each digit as an ASL number. Digits are NEVER dropped (an earlier
+ * version stripped them in tokenisation, so "call 1122" was signed
+ * without the number). An apostrophe inside a word (DON'T) is not a
+ * letter: it is skipped entirely instead of burning a blank 350 ms
+ * fingerspell slot.
+ */
+function planUnmatchedWord(word: string): PlanItem[] {
+  const items: PlanItem[] = [];
+  let run = '';
+  const flush = () => {
+    if (run) items.push({ type: 'spell', id: run, ms: run.length * FINGERSPELL_MS });
+    run = '';
+  };
+  for (const ch of word) {
+    if (ch >= '0' && ch <= '9') {
+      flush();
+      items.push({ type: 'sign', id: `num_${ch}`, ms: NUMBER_MS });
+    } else if (ch !== "'") {
+      run += ch;
+    }
+  }
+  flush();
+  return items;
+}
 
 export function planSigns(text: string): PlanItem[] {
   const words = text
     .toUpperCase()
-    .replace(/[^A-Z' ]/g, ' ')
+    .replace(/[^A-Z0-9' ]/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
   const plan: PlanItem[] = [];
@@ -60,7 +89,7 @@ export function planSigns(text: string): PlanItem[] {
       }
     }
     if (!matched) {
-      plan.push({ type: 'spell', id: word, ms: word.length * FINGERSPELL_MS });
+      plan.push(...planUnmatchedWord(word));
       i++;
     }
   }
@@ -133,9 +162,16 @@ export function samplePlan(plan: PlanItem[], elapsedMs: number, speed = 1): Plan
             done: false,
           };
         }
-        const pose = WORD_POSES[item.id];
+        // Number items carry ids like 'num_7'; their poses live in
+        // NUMBER_POSES keyed by the digit itself.
+        const digit = item.id.startsWith('num_') ? item.id.slice(4) : null;
+        const pose = WORD_POSES[item.id] ?? (digit !== null ? NUMBER_POSES[digit] : undefined);
         if (pose) {
-          return { lm: poseToLandmarks(pose), caption: item.id.replace(/_/g, ' '), done: false };
+          return {
+            lm: poseToLandmarks(pose),
+            caption: digit !== null ? `Number ${digit}` : item.id.replace(/_/g, ' '),
+            done: false,
+          };
         }
         return { lm: null, caption: item.id, done: false };
       }

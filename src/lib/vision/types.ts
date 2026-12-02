@@ -4,6 +4,11 @@ export type Landmark = { x: number; y: number; z: number };
 export type HandFrame = {
   t: number;
   handedness: 'Left' | 'Right';
+  /** MediaPipe's HANDEDNESS classification score: how sure the model is
+   *  about the Left/Right label above. It is NOT a detection confidence —
+   *  a hand is detected iff landmarks exist. Never gate recognition or
+   *  quality on this value (an earlier version dropped visible hands at
+   *  score < 0.6, discarding perfectly good frames). */
   score: number;
   lm: Landmark[]; // 21 landmarks, MediaPipe ordering, converted to model
   // space by the tracker (see toModelLandmarks in tracker.ts)
@@ -27,7 +32,10 @@ export interface MotionClassifier {
 }
 
 export interface Gallery {
-  add(label: string, samples: Float32Array[]): Promise<void>;
+  /** Resolves true when the samples were persisted, false when they
+   *  only live in memory (storage blocked/full) — callers must not
+   *  announce a save on false. */
+  add(label: string, samples: Float32Array[]): Promise<boolean>;
   remove(label: string): Promise<void>;
   list(): { label: string; count: number }[];
 }

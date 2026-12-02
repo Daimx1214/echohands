@@ -60,6 +60,26 @@ export const LETTER_POSES: Record<string, HandPoseSpec> = {
   Z: pose(f(0.02), f(0.95), f(0.95), f(0.95), tAcrossLow),
 };
 
+/**
+ * ASL number signs 0-9 — same honesty note as the letters: hand-crafted
+ * approximations in the parametric model, not recorded from a signer.
+ * 1-5 are finger counts (3 includes the thumb); 6/7/8/9 are the
+ * thumb-to-fingertip touches (pinky/ring/middle/index respectively);
+ * 0 is the O handshape.
+ */
+export const NUMBER_POSES: Record<string, HandPoseSpec> = {
+  '0': pose(f(0.72), f(0.72), f(0.72), f(0.72), T([-0.34, 0.4, 0.08], [0.45, 0.6, 0.3], 0.55)),
+  '1': pose(f(0.02), f(0.95), f(0.95), f(0.95), tAcrossLow),
+  '2': pose(f(0.02, 1), f(0.02, -1), f(0.95), f(0.95), tAcrossLow),
+  '3': pose(f(0.02, 4), f(0.02, -4), f(0.95), f(0.95), tOut),
+  '4': pose(f(0.02, 4), f(0.02, 1), f(0.02, -2), f(0.02, -6), T([-0.34, 0.2, 0.06], [1, 0.1, 0.2], 0.45)),
+  '5': pose(f(0.02, 6), f(0.02, 2), f(0.02, -3), f(0.02, -8), tSide),
+  '6': pose(f(0.02, 5), f(0.02, 1), f(0.02, -3), f(0.5), T([-0.3, 0.35, 0.12], [0.5, 0.35, 0.3], 0.5)),
+  '7': pose(f(0.02, 5), f(0.02, 1), f(0.5), f(0.02, -6), T([-0.31, 0.35, 0.12], [0.42, 0.4, 0.3], 0.5)),
+  '8': pose(f(0.02, 5), f(0.5), f(0.02, -2), f(0.02, -7), T([-0.32, 0.35, 0.12], [0.35, 0.45, 0.3], 0.5)),
+  '9': pose(f(0.5), f(0.02, 2), f(0.02, -2), f(0.02, -7), T([-0.33, 0.38, 0.12], [0.3, 0.5, 0.3], 0.5)),
+};
+
 /** Static word-sign poses (also the base pose for motion words). */
 export const WORD_POSES: Record<string, HandPoseSpec> = {
   hello: pose(f(0.04), f(0.04), f(0.04), f(0.04), tSide),

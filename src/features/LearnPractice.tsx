@@ -105,7 +105,9 @@ export default function LearnPractice() {
     return tracking.onFrame((hands) => {
       const now = performance.now();
       const hand = hands[0];
-      if (!hand || hand.score < 0.6) return;
+      // Landmarks present = hand detected; HandFrame.score is the
+      // handedness label's confidence, not a detection score.
+      if (!hand) return;
 
       if (isMotion && sign) {
         motionBuffer.current = [

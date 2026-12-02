@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MediaPipeTracker } from '../lib/vision/tracker';
 import {
   assessQuality,
+  handBrightnessRegion,
   sampleBrightness,
   type QualityIssue,
 } from '../lib/vision/quality';
@@ -39,6 +40,10 @@ export interface HandTracking {
   errorDetail: string | null;
   loadProgress: number;
   handPresent: boolean;
+  /** True once the optional face model has loaded. Face-dependent UI
+   *  (question-face calibration) must gate on this: when false, the face
+   *  model failed or is still loading and calibration cannot work. */
+  faceAvailable: boolean;
   qualityIssue: QualityIssue;
   /** Resolves true when a live camera stream exists afterwards (status
    *  'ready' or 'camera-only'), false when no camera could be started. */
@@ -72,10 +77,12 @@ export function useHandTracking(): HandTracking {
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState(0);
   const [handPresent, setHandPresent] = useState(false);
+  const [faceAvailable, setFaceAvailable] = useState(false);
   const [qualityIssue, setQualityIssue] = useState<QualityIssue>(null);
 
   const wireTracker = useCallback((tracker: MediaPipeTracker) => {
     tracker.onProgress = (pct) => setLoadProgress(pct);
+    tracker.onFaceAvailable = (available) => setFaceAvailable(available);
     tracker.onFrame((hands, face) => {
       handsRef.current = hands;
       if (face) faceRef.current = face;
@@ -144,6 +151,7 @@ export function useHandTracking(): HandTracking {
     // would otherwise read frames from the previous camera session.
     faceRef.current = null;
     setHandPresent(false);
+    setFaceAvailable(false);
     setTrackerError(null);
     setErrorDetail(null);
     setLoadProgress(0);
@@ -239,8 +247,14 @@ export function useHandTracking(): HandTracking {
     const id = window.setInterval(() => {
       const video = videoRef.current;
       if (!video || !scratchRef.current) return;
-      const brightness = sampleBrightness(video, scratchRef.current);
       const frame = handsRef.current[0] ?? null;
+      // Sample brightness around the hand when one is present: a dark
+      // wall behind a well-lit hand must not read as "low light".
+      const brightness = sampleBrightness(
+        video,
+        scratchRef.current,
+        frame ? handBrightnessRegion(frame.lm) : null,
+      );
       const q = assessQuality(frame, brightness);
       setQualityIssue((prev) => (prev === q.issue ? prev : q.issue));
     }, 500);
@@ -268,6 +282,7 @@ export function useHandTracking(): HandTracking {
     errorDetail,
     loadProgress,
     handPresent,
+    faceAvailable,
     qualityIssue,
     start,
     retryTracking,

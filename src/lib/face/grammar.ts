@@ -37,6 +37,7 @@ export class QuestionDetector {
   update(face: FaceFrame | null, now: number): boolean {
     if (!face) {
       this.raisedSince = null;
+      this.tiltSupports = false;
       return false;
     }
     this.tiltSupports = face.headPitchDeg > TILT_DEG;
@@ -46,7 +47,12 @@ export class QuestionDetector {
       return false;
     }
     if (this.raisedSince === null) this.raisedSince = now;
-    if (now - this.raisedSince >= HOLD_MS) {
+    // The forward head tilt is the second half of the ASL yes/no-question
+    // marker: when it accompanies the brow raise, the two cues corroborate
+    // each other and the raise only needs to be held half as long to
+    // count. (headTiltSupports was previously computed and never used.)
+    const holdNeeded = this.tiltSupports ? HOLD_MS / 2 : HOLD_MS;
+    if (now - this.raisedSince >= holdNeeded) {
       this.lastQuestionAt = now;
       return true;
     }

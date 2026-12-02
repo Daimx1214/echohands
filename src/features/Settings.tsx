@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { Button } from '../components/Button';
 import { StatusBanner } from '../components/StatusBanner';
 import { useAppStore } from '../app/store';
+import { UserSignGallery, downloadSignsBackup } from '../lib/classify/fewshot';
 import { clearAllUserData } from '../lib/storage/db';
 import type { Prefs } from '../lib/storage/prefs';
 
@@ -11,6 +13,16 @@ export default function Settings() {
   const setPrefs = useAppStore((s) => s.setPrefs);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const signsGallery = useRef<UserSignGallery | null>(null);
+  const [signCount, setSignCount] = useState(0);
+
+  useEffect(() => {
+    const g = new UserSignGallery();
+    signsGallery.current = g;
+    void g.init().then(() =>
+      setSignCount(g.list().reduce((sum, s) => sum + s.count, 0)),
+    );
+  }, []);
 
   const onDelete = async () => {
     if (!confirmDelete) {
@@ -120,6 +132,44 @@ export default function Settings() {
         />
         Show hand skeleton on the camera view
       </label>
+
+      <label className={labelCls}>
+        Avatar speed
+        <select
+          value={prefs.avatarSpeed}
+          onChange={(e) =>
+            setPrefs({ avatarSpeed: Number(e.target.value) as Prefs['avatarSpeed'] })
+          }
+          className={selectCls}
+        >
+          <option value={0.75}>Slow (0.75×)</option>
+          <option value={1}>Normal (1×)</option>
+          <option value={1.25}>Fast (1.25×)</option>
+        </select>
+        <span className="text-sm font-normal text-muted">
+          The signing avatar starts at this speed everywhere it plays.
+        </span>
+      </label>
+
+      <div>
+        <h2 className="font-bold">My taught signs</h2>
+        <p className="mt-1 text-muted">
+          {signCount > 0
+            ? `${signCount} recorded sample${signCount === 1 ? '' : 's'} stored on this device.`
+            : 'No taught signs stored on this device yet.'}
+        </p>
+        <Button
+          variant="secondary"
+          className="mt-3"
+          disabled={signCount === 0}
+          onClick={() => {
+            if (signsGallery.current) downloadSignsBackup(signsGallery.current);
+          }}
+        >
+          <Download aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+          Export my signs (JSON backup)
+        </Button>
+      </div>
 
       <div className="rounded-card border border-danger p-4">
         <h2 className="font-bold text-danger">Delete my data</h2>

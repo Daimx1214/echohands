@@ -79,6 +79,10 @@ export class MediaPipeTracker implements Tracker {
   private loadPromise: Promise<void> | null = null;
 
   onProgress: ((pct: number) => void) | null = null;
+  /** Fired when face-model availability changes, so the UI can gate
+   *  face-dependent features (question-face calibration) honestly
+   *  instead of letting them fail silently downstream. */
+  onFaceAvailable: ((available: boolean) => void) | null = null;
 
   status(): 'loading' | 'ready' | 'error' {
     if (this._status === 'ready') return 'ready';
@@ -216,11 +220,13 @@ export class MediaPipeTracker implements Tracker {
       }
       this.face = face;
       this._faceAvailable = true;
+      this.onFaceAvailable?.(true);
     } catch {
       // Fail-soft by design: no face grammar, hand tracking unaffected.
       if (gen === this.generation) {
         this.face = null;
         this._faceAvailable = false;
+        this.onFaceAvailable?.(false);
       }
     }
   }
@@ -243,6 +249,8 @@ export class MediaPipeTracker implements Tracker {
         handedness: (handedness[i]?.[0]?.categoryName === 'Left' ? 'Left' : 'Right') as
           | 'Left'
           | 'Right',
+        // MediaPipe's handedness classification score (confidence in the
+        // Left/Right label) — NOT a detection confidence; see HandFrame.
         score: handedness[i]?.[0]?.score ?? 1,
         lm: toModelLandmarks(lm),
       }));
@@ -288,6 +296,7 @@ export class MediaPipeTracker implements Tracker {
     this.hands = null;
     this.face = null;
     this._faceAvailable = false;
+    this.onFaceAvailable?.(false);
     this._status = 'idle';
     this.video = null;
     this.lastVideoTime = -1;

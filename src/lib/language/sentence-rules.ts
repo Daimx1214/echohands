@@ -72,11 +72,24 @@ export function surfaceForm(token: string): string {
 
 /** True when every content token's lemma appears in the sentence. */
 export function sentencePreservesTokens(sentence: string, tokens: string[]): boolean {
-  const lower = ` ${sentence.toLowerCase()} `;
+  // Normalise the typographic punctuation LLMs habitually emit (curly
+  // apostrophes/quotes) to straight ASCII first: "I’m" must count as
+  // preserving ME exactly like "I'm" does. Without this, natural LLM
+  // output was falsely rejected and silently demoted to the rule builder.
+  const normalized = sentence
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"');
+  // Sentence words: runs of letters/digits with an optional contraction
+  // tail ("i'm", "you're"). All other punctuation (.,:!?") is a word
+  // boundary, so "name:" contains the word "name".
+  const words = normalized.match(/[a-z0-9]+(?:'[a-z]+)?/g) ?? [];
+  // A lemma is present when a sentence word IS the lemma, or is a
+  // contraction built on it ("i'm" preserves 'I', "don't" preserves
+  // 'don'/'do' style lemmas). A merely prefixed word does NOT count:
+  // "your" does not preserve YOU.
   const contains = (lemma: string) =>
-    lower.includes(` ${lemma} `) || lower.includes(` ${lemma},`) ||
-    lower.includes(` ${lemma}.`) || lower.includes(` ${lemma}?`) ||
-    lower.includes(` ${lemma}!`);
+    words.some((w) => w === lemma || w.startsWith(`${lemma}'`));
   return tokens.every((token) => {
     // Gloss alternates ('ME' -> I/my) apply to gloss tokens only; a
     // spelled token is preserved only by its own word appearing.
