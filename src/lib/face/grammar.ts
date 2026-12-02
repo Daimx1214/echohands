@@ -7,7 +7,11 @@ import type { FaceFrame } from '../vision/types';
 
 export const RAISE_THRESHOLD = 0.25;
 export const HOLD_MS = 300;
-export const WINDOW_MS = 2000;
+/** How long before SEND a held question face still counts. 4 s: signers
+ *  raise their brows while signing the LAST sign, then reach for SEND —
+ *  at the old 2 s window a deliberate question face was silently dropped
+ *  whenever that took a little longer. */
+export const WINDOW_MS = 4000;
 export const TILT_DEG = 8;
 
 export class QuestionDetector {

@@ -85,11 +85,34 @@ export class KnnClassifier implements Classifier {
       }
     }
     if (second < 0) second = 0;
+    // Best-match similarity of the winning label: `scored` is sorted by
+    // similarity descending, so the first entry with the winning label
+    // is its closest sample. This is the size-fair closeness measure
+    // outranks() compares across galleries.
+    const similarity = scored.find((s) => s.label === bestLabel)?.sim ?? 0;
     return {
       label: bestLabel,
       confidence: best / total,
       margin: (best - second) / total,
       kind: bestKind,
+      similarity,
     };
   }
+}
+
+/**
+ * Should `candidate` (from one gallery) override `incumbent` (from
+ * another)? The comparison must NOT use `confidence`: that is a kNN
+ * vote share, and a small gallery saturates it — a custom sign taught
+ * from 3 samples scores confidence 1.00 whenever its own samples fill
+ * the top-k, so it used to beat a built-in the hand was actually
+ * closer to. Best-match `similarity` measures closeness to the winning
+ * class itself and is comparable across gallery sizes. Falls back to
+ * confidence only when a prediction carries no similarity (motion
+ * predictions never compete in this comparison today).
+ */
+export function outranks(candidate: Prediction, incumbent: Prediction): boolean {
+  const c = candidate.similarity ?? candidate.confidence;
+  const i = incumbent.similarity ?? incumbent.confidence;
+  return c > i;
 }

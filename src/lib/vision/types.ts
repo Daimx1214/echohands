@@ -21,6 +21,13 @@ export type Prediction = {
   confidence: number;
   margin: number;
   kind: 'letter' | 'word' | 'custom';
+  /** Best-match cosine similarity of the winning label (static kNN
+   *  only; absent for motion predictions). Unlike `confidence` — a
+   *  vote share, which a tiny gallery saturates at 1.00 — similarity
+   *  measures closeness to the winning class itself, so it can be
+   *  compared fairly ACROSS galleries of different sizes (see
+   *  outranks() in static-knn.ts). */
+  similarity?: number;
 };
 
 export interface Classifier {
@@ -45,7 +52,7 @@ export interface Tracker {
   start(video: HTMLVideoElement): Promise<void>;
   stop(): void;
   onFrame(cb: (h: HandFrame[], f: FaceFrame | null) => void): () => void;
-  status(): 'loading' | 'ready' | 'error';
+  status(): 'idle' | 'loading' | 'ready' | 'error';
 }
 
 /** MediaPipe hand connections (bone pairs) used for the skeleton overlay. */

@@ -189,6 +189,17 @@ describe('QuestionDetector head-tilt corroboration', () => {
     expect(det.headTiltSupports).toBe(true);
     expect(det.update(frame(0.45, 12), 160)).toBe(true);
   });
+
+  it('the question window is 4 s: a raise 2.5 s before SEND still counts', () => {
+    const det = new QuestionDetector();
+    det.calibrate([0.1, 0.1, 0.1]);
+    det.update(frame(0.45, 0), 0);
+    expect(det.update(frame(0.45, 0), 300)).toBe(true); // held at t=300
+    // At the old 2 s window both of these were already lost.
+    expect(det.wasQuestion(300 + 2500)).toBe(true);
+    expect(det.wasQuestion(300 + 3900)).toBe(true);
+    expect(det.wasQuestion(300 + 4100)).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -190,6 +190,29 @@ export function samplePlan(plan: PlanItem[], elapsedMs: number, speed = 1): Plan
   return { lm: null, caption: '', done: true };
 }
 
+/**
+ * Sampler for the looping single-sign preview (Learn target, Dictionary
+ * playback): the plan plays, then a short gap, then it repeats. Inside
+ * the gap the sampler must HOLD the plan's final frame — sampling 1 ms
+ * before the plan's end yields its last pose and caption. Returning
+ * samplePlan's done/null sample there (the old behaviour) made the stage
+ * fall back to its idle HELLO pose between every repetition, flashing a
+ * wrong sign at the learner.
+ */
+export function sampleLoopFrame(
+  plan: PlanItem[],
+  elapsedMs: number,
+  speed = 1,
+  gapMs = 350,
+): PlanSample {
+  const total = planDurationMs(plan, speed) + gapMs;
+  if (total <= 0) return samplePlan(plan, 0, speed);
+  const t = ((elapsedMs % total) + total) % total;
+  const s = samplePlan(plan, t, speed);
+  if (!s.done) return s;
+  return samplePlan(plan, Math.max(0, planDurationMs(plan, speed) - 1), speed);
+}
+
 /** The Avatar contract from spec 8.1, driven by rAF in the component. */
 export interface Avatar {
   play(plan: PlanItem[], speed: number): Promise<void>;

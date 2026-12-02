@@ -70,6 +70,17 @@ beforeEach(() => {
 });
 
 describe('MediaPipeTracker lifecycle', () => {
+  it('status() reports idle truthfully — before start and after stop', async () => {
+    h.handCreate.mockImplementation(async () => fakeLandmarker());
+    const tracker = new MediaPipeTracker();
+    // The old mapping reported a never-started tracker as 'loading'.
+    expect(tracker.status()).toBe('idle');
+    await tracker.start(video);
+    expect(tracker.status()).toBe('ready');
+    tracker.stop();
+    expect(tracker.status()).toBe('idle');
+  });
+
   it('progress reaches 100 when the HAND model is ready, even while the face model is still loading', async () => {
     h.handCreate.mockImplementation(async () => fakeLandmarker());
     const faceGate = deferred<FakeLandmarker>();

@@ -8,15 +8,23 @@ import { speak } from '../lib/speech/tts';
 import { useAppStore } from '../app/store';
 
 /**
- * Spec 5.3 Emergency: full-screen, biggest text, speaks automatically on
- * entry (navigation was a user tap, so autoplay rules allow it), avatar
- * signs the script, works fully offline.
+ * Spec 5.3 Emergency: full-screen, biggest text, avatar signs the
+ * script, works fully offline. Speech: the message speaks on entry
+ * when the browser allows sound — arriving via an in-app tap counts as
+ * activation, but on a DEEP LINK (fresh tab, no prior gesture) Chrome
+ * silently drops the utterance. For that case the first tap or
+ * keypress anywhere speaks it instead (see the effect below); the
+ * "Speak again" button always works because it IS a gesture.
  */
 export default function Emergency() {
   const navigate = useNavigate();
   const phone = useAppStore((s) => s.prefs.emergencyPhone);
   const [playKey, setPlayKey] = useState(0);
   const spokenOnce = useRef(false);
+  /** True once the entry utterance actually started sounding. */
+  const speechStarted = useRef(false);
+  /** The armed first-interaction handler, so unmount can remove it. */
+  const interactHandler = useRef<(() => void) | null>(null);
 
   const script = useMemo(() => {
     const base = 'I am deaf. I need help.';
@@ -30,8 +38,38 @@ export default function Emergency() {
   useEffect(() => {
     if (spokenOnce.current) return;
     spokenOnce.current = true;
-    void speak(script, { rate: 0.95, volume: 1 });
+    void speak(script, {
+      rate: 0.95,
+      volume: 1,
+      onStart: () => {
+        speechStarted.current = true;
+      },
+    });
     setPlayKey((k) => k + 1);
+    // If speech has not started shortly after entry, the browser
+    // blocked the entry attempt (deep link, no prior gesture — the
+    // utterance is dropped silently, no error fires). Arm a one-time
+    // listener so the user's first interaction speaks the message.
+    const armTimer = window.setTimeout(() => {
+      if (speechStarted.current || interactHandler.current) return;
+      const handler = () => {
+        window.removeEventListener('pointerdown', handler);
+        window.removeEventListener('keydown', handler);
+        interactHandler.current = null;
+        void speak(script, { rate: 0.95, volume: 1 });
+      };
+      interactHandler.current = handler;
+      window.addEventListener('pointerdown', handler);
+      window.addEventListener('keydown', handler);
+    }, 800);
+    return () => {
+      window.clearTimeout(armTimer);
+      if (interactHandler.current) {
+        window.removeEventListener('pointerdown', interactHandler.current);
+        window.removeEventListener('keydown', interactHandler.current);
+        interactHandler.current = null;
+      }
+    };
   }, [script]);
 
   const speakAgain = () => {

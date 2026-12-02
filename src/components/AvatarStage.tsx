@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import {
-  planDurationMs,
+  sampleLoopFrame,
   samplePlan,
   type PlanItem,
   type PlanSample,
@@ -111,8 +111,10 @@ export function AvatarStage({
       const now = performance.now();
       if (pausedAt.current === null) elapsed += now - last;
       last = now;
-      const total = planDurationMs(single, speedRef.current) + 350;
-      setSample(samplePlan(single, elapsed % total, speedRef.current));
+      // sampleLoopFrame holds the sign's final pose through the
+      // inter-loop gap; sampling the raw plan there returned done/null
+      // and the stage flashed its idle HELLO pose between repetitions.
+      setSample(sampleLoopFrame(single, elapsed, speedRef.current));
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planSigns, samplePlan, planDurationMs } from '../../src/lib/avatar/animator';
+import { planSigns, samplePlan, sampleLoopFrame, planDurationMs } from '../../src/lib/avatar/animator';
 import { WORD_POSES } from '../../src/lib/avatar/poses';
 import signsData from '../../src/data/signs.json';
 
@@ -59,5 +59,32 @@ describe('samplePlan', () => {
     const s = samplePlan(plan, 100, 1);
     expect(s.lm).not.toBeNull();
     expect(s.lm).toHaveLength(21);
+  });
+});
+
+describe('sampleLoopFrame (loop preview must never flash the idle pose)', () => {
+  it('holds the sign’s final pose and caption through the inter-loop gap', () => {
+    const plan = planSigns('water');
+    const dur = planDurationMs(plan, 1);
+    // The raw sampler is done/null in the gap — that is what used to
+    // make the stage fall back to the idle HELLO pose mid-loop.
+    expect(samplePlan(plan, dur + 100, 1).done).toBe(true);
+    expect(samplePlan(plan, dur + 100, 1).lm).toBeNull();
+
+    const gap = sampleLoopFrame(plan, dur + 100, 1);
+    expect(gap.done).toBe(false);
+    expect(gap.lm).not.toBeNull();
+    expect(gap.lm).toHaveLength(21);
+    expect(gap.caption).toBe('water');
+    // The held frame is exactly the plan's last frame.
+    expect(gap.lm).toEqual(samplePlan(plan, dur - 1, 1).lm);
+  });
+
+  it('matches samplePlan during the plan itself and wraps into the next loop', () => {
+    const plan = planSigns('water');
+    const dur = planDurationMs(plan, 1);
+    expect(sampleLoopFrame(plan, 100, 1)).toEqual(samplePlan(plan, 100, 1));
+    // 100 ms into the SECOND repetition looks like 100 ms into the first.
+    expect(sampleLoopFrame(plan, dur + 350 + 100, 1)).toEqual(samplePlan(plan, 100, 1));
   });
 });

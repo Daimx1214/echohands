@@ -21,7 +21,7 @@ import { buildMotionGallery, buildStaticGallery } from '../data/gallery';
 import { gate } from '../lib/classify/gate';
 import { DtwClassifier } from '../lib/classify/motion-dtw';
 import { TokenSmoother } from '../lib/classify/smoothing';
-import { KnnClassifier } from '../lib/classify/static-knn';
+import { KnnClassifier, outranks } from '../lib/classify/static-knn';
 import { UserSignGallery } from '../lib/classify/fewshot';
 import { QuestionDetector } from '../lib/face/grammar';
 import { planSigns, type PlanItem } from '../lib/avatar/animator';
@@ -221,7 +221,12 @@ export default function Converse() {
       let raw = subMode === 'spell' ? letterClassifier.predict(vec) : wordClassifier.predict(vec);
       if (subMode === 'signs') {
         const custom = customClassifier.predict(vec);
-        if (custom && (!raw || custom.confidence > raw.confidence)) raw = custom;
+        // Cross-gallery comparison must use outranks() (best-match
+        // similarity), NOT raw confidence: vote share saturates at
+        // 1.00 for a 3-sample custom gallery, so a taught sign used to
+        // override a built-in the hand was measurably closer to. The
+        // gate below still applies to whichever prediction wins.
+        if (custom && (!raw || outranks(custom, raw))) raw = custom;
       }
       const gated = gate(raw);
       const ev = smoother.push(gated?.label ?? null, now);

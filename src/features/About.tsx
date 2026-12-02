@@ -62,7 +62,9 @@ export default function About() {
             which in Chrome needs an internet connection. Everything else in
             the offline core — fingerspelling, core signs, avatar, text to
             speech, Emergency Mode — works without internet after the first
-            load.
+            load. That first visit downloads about 27 MB (the app plus its
+            hand- and face-tracking models) so everything afterwards works
+            fully offline.
           </li>
         </ul>
       </section>

@@ -18,6 +18,7 @@ class FakeUtterance {
   volume = 1;
   onend: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  onstart: (() => void) | null = null;
   text: string;
   constructor(text: string) {
     this.text = text;
@@ -125,6 +126,21 @@ describe('speak voice application', () => {
     await flush();
     expect(synth.spoken).toHaveLength(1);
     expect(synth.spoken[0]!.voice).toBeNull();
+    synth.spoken[0]!.onend?.();
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it('fires onStart only when the utterance actually starts', async () => {
+    synth.voices = [enVoice];
+    let started = 0;
+    const done = speak('hello', { onStart: () => started++ });
+    await flush();
+    expect(synth.spoken).toHaveLength(1);
+    // Not yet: this is the signal Emergency uses to detect that an
+    // autoplay-blocked utterance never sounded (it never starts).
+    expect(started).toBe(0);
+    synth.spoken[0]!.onstart?.();
+    expect(started).toBe(1);
     synth.spoken[0]!.onend?.();
     await expect(done).resolves.toBeUndefined();
   });

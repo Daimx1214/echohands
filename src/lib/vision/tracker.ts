@@ -84,10 +84,13 @@ export class MediaPipeTracker implements Tracker {
    *  instead of letting them fail silently downstream. */
   onFaceAvailable: ((available: boolean) => void) | null = null;
 
-  status(): 'loading' | 'ready' | 'error' {
-    if (this._status === 'ready') return 'ready';
-    if (this._status === 'error') return 'error';
-    return 'loading';
+  status(): TrackerStatus {
+    // Report the internal status truthfully — this used to map 'idle'
+    // to 'loading', so a never-started (or stopped) tracker claimed to
+    // be loading. No production consumer calls status() (the hook keeps
+    // its own CameraStatus); only tests read it, and none depended on
+    // the lie.
+    return this._status;
   }
 
   get loadProgress(): number {

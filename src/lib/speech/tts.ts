@@ -44,7 +44,17 @@ export function pickEnglishVoice(
 
 export function speak(
   text: string,
-  o: { rate?: number; pitch?: number; volume?: number; question?: boolean } = {},
+  o: {
+    rate?: number;
+    pitch?: number;
+    volume?: number;
+    question?: boolean;
+    /** Fired if/when the utterance actually starts sounding. Lets a
+     *  caller detect the autoplay-blocked case: on a page the browser
+     *  considers not-yet-activated, Chrome silently drops the utterance
+     *  and onstart NEVER fires (no error either). */
+    onStart?: () => void;
+  } = {},
 ): Promise<void> {
   return new Promise((resolve) => {
     if (!ttsSupported() || !text.trim()) {
@@ -60,6 +70,7 @@ export function speak(
       utter.pitch = o.pitch ?? (o.question ? 1.1 : 1);
       if (o.question) utter.rate = (o.rate ?? 1) * 0.95;
       utter.volume = o.volume ?? 1;
+      utter.onstart = () => o.onStart?.();
       utter.onend = () => resolve();
       utter.onerror = () => resolve();
       void pickEnglishVoice(synth).then((en) => {
