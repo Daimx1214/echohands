@@ -42,20 +42,22 @@ export function TokenStrip({
         {tokens.map((token, i) => (
           <span
             key={`${token}-${i}`}
-            className="inline-flex items-center gap-1 rounded-full border border-line bg-bg px-3 py-1 font-bold"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-line bg-bg py-0 pl-3.5 pr-0.5 font-bold"
           >
             {token}
+            {/* The remove target is the full 44px chip height — it used
+                to be a 24px button, far under the app's 44px minimum. */}
             <button
               onClick={() => onRemove(i)}
               aria-label={`Remove ${token}`}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full"
             >
               <X aria-hidden className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </span>
         ))}
         {hasPendingWord && (
-          <span className="inline-flex items-center rounded-full border border-dashed border-line bg-bg px-3 py-1 font-bold text-muted">
+          <span className="inline-flex min-h-[44px] items-center rounded-full border border-dashed border-line bg-bg px-3.5 py-0 font-bold text-muted">
             spelling…
           </span>
         )}

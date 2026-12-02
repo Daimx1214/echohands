@@ -197,7 +197,7 @@ export default function LearnPractice() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/learn" className="inline-flex items-center gap-1 font-bold text-primary">
+      <Link to="/learn" className="inline-flex min-h-[44px] items-center gap-1 font-bold text-primary">
         <ArrowLeft aria-hidden className="h-5 w-5" strokeWidth={1.75} />
         All signs
       </Link>

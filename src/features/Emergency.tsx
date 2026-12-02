@@ -96,7 +96,10 @@ export default function Emergency() {
           <PhoneCall aria-hidden className="h-6 w-6" strokeWidth={1.75} />
           Emergency message
         </p>
-        <p className="mt-3 font-bold leading-tight" style={{ fontSize: 56 }}>
+        {/* break-words: at 56px a long unbroken token in the script
+            (a 15-digit phone number is ~420px wide) overflowed a 360px
+            screen horizontally. The size stays — wrapping is the fix. */}
+        <p className="mt-3 break-words font-bold leading-tight" style={{ fontSize: 56 }}>
           {script}
         </p>
         <div className="mt-5 flex flex-wrap gap-3">

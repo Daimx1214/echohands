@@ -359,7 +359,7 @@ export default function Teach() {
                       void gallery.current?.remove(l).then(refreshList);
                     }}
                     aria-label={`Delete ${l}`}
-                    className="inline-flex min-h-[40px] items-center gap-1 rounded-card border border-line px-3 font-bold text-danger"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-card border border-line px-3 font-bold text-danger"
                   >
                     <Trash2 aria-hidden className="h-4 w-4" strokeWidth={1.75} />
                     Delete

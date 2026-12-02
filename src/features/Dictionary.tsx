@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { AvatarStage } from '../components/AvatarStage';
 import { Button } from '../components/Button';
@@ -54,10 +54,24 @@ export default function Dictionary() {
     [query],
   );
 
+  const avatarSectionRef = useRef<HTMLElement | null>(null);
+
   const play = (next: PlanItem[], sign: SignEntry | null) => {
     setPlan(next);
     setSelected(sign);
     setPlayKey((k) => k + 1);
+    // On a phone the avatar sits BELOW the full results list and the
+    // fingerspell form: tapping a sign played it far off-screen and
+    // nothing visibly happened. Bring the stage to the user (desktop
+    // shows both columns at once, so no scroll there).
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 1023px)').matches
+    ) {
+      requestAnimationFrame(() => {
+        avatarSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
   };
 
   return (
@@ -135,7 +149,7 @@ export default function Dictionary() {
           </form>
         </section>
 
-        <section aria-label="Avatar playback">
+        <section aria-label="Avatar playback" ref={avatarSectionRef} className="scroll-mt-20">
           <AvatarStage plan={plan} playKey={playKey} />
           {selected && (
             <div className="mt-3 flex flex-wrap gap-2">

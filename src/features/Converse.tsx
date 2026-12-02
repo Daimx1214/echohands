@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Camera,
   CameraOff,
   Keyboard,
+  LifeBuoy,
   Mic,
   MicOff,
   ScanFace,
@@ -10,6 +12,7 @@ import {
 import { AvatarStage } from '../components/AvatarStage';
 import { Button } from '../components/Button';
 import { CameraStage } from '../components/CameraStage';
+import { FirstRunGuide } from '../components/FirstRunGuide';
 import { CaptionBar } from '../components/CaptionBar';
 import { ChatThread, type ChatMessage } from '../components/ChatThread';
 import { PredictionBar } from '../components/PredictionBar';
@@ -24,6 +27,7 @@ import { TokenSmoother } from '../lib/classify/smoothing';
 import { KnnClassifier, outranks } from '../lib/classify/static-knn';
 import { UserSignGallery } from '../lib/classify/fewshot';
 import { QuestionDetector } from '../lib/face/grammar';
+import { guideSeen, markGuideSeen, shouldShowGuide } from '../lib/guide';
 import { planSigns, type PlanItem } from '../lib/avatar/animator';
 import { fetchSentence, fetchSuggestions } from '../lib/language/llm-client';
 import { speak } from '../lib/speech/tts';
@@ -85,6 +89,17 @@ export default function Converse() {
   const [interim, setInterim] = useState('');
   const [listenNote, setListenNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+
+  // First-run guide: shows until dismissed on this device; Home's
+  // "Try your first sign" deep link (?guide=1) forces it open again.
+  const [searchParams] = useSearchParams();
+  const [guideOpen, setGuideOpen] = useState(() =>
+    shouldShowGuide(guideSeen(), searchParams.get('guide') === '1'),
+  );
+  const dismissGuide = useCallback(() => {
+    markGuideSeen();
+    setGuideOpen(false);
+  }, []);
 
   const undoStack = useRef<string[][]>([]);
   /** Mirror of `tokens` for code that runs outside React renders (the
@@ -514,7 +529,17 @@ export default function Converse() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-3xl font-black">Conversation</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-black">Conversation</h1>
+        {!guideOpen && (
+          <Button variant="secondary" onClick={() => setGuideOpen(true)}>
+            <LifeBuoy aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+            Guide
+          </Button>
+        )}
+      </div>
+
+      {guideOpen && <FirstRunGuide onDismiss={dismissGuide} />}
 
       {tracking.status === 'denied' && (
         <StatusBanner
@@ -757,9 +782,18 @@ export default function Converse() {
 
         <section className="flex flex-col gap-4 lg:col-span-7" aria-label="Conversation and avatar">
           <PredictionBar suggestions={suggestions} onPick={onPickSuggestion} />
+          {/* On a phone the avatar comes FIRST: a typed/spoken reply
+              plays on it, and below a long (persisted) chat history the
+              playback would happen off-screen, unseen. On xl screens the
+              original side-by-side order (chat left, avatar right) is
+              restored by the order classes. */}
           <div className="grid gap-4 xl:grid-cols-2">
-            <ChatThread messages={messages} onReplayAvatar={onReplayAvatar} />
-            <AvatarStage plan={avatarPlan} playKey={playKey} />
+            <div className="order-2 xl:order-1">
+              <ChatThread messages={messages} onReplayAvatar={onReplayAvatar} />
+            </div>
+            <div className="order-1 xl:order-2">
+              <AvatarStage plan={avatarPlan} playKey={playKey} />
+            </div>
           </div>
         </section>
       </div>

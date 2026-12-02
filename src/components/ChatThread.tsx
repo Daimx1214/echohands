@@ -41,7 +41,7 @@ export function ChatThread({ messages, onReplayAvatar }: ChatThreadProps) {
           <p className="mt-1 text-lg">{m.text}</p>
           <button
             onClick={() => onReplayAvatar(m.text)}
-            className="transition-state mt-2 inline-flex min-h-[40px] items-center gap-2 rounded-card border border-line px-3 font-bold"
+            className="transition-state mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-card border border-line px-3 font-bold"
             aria-label={`Show "${m.text}" in sign language again`}
           >
             <RotateCcw aria-hidden className="h-4 w-4" strokeWidth={1.75} />

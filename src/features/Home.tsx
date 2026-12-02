@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { MessagesSquare, GraduationCap, ShieldCheck } from 'lucide-react';
+import { MessagesSquare, ShieldCheck, WifiOff } from 'lucide-react';
 import { AvatarStage } from '../components/AvatarStage';
 import { Button } from '../components/Button';
 
-/** Spec 5.3 Home: one sentence, two big actions, 3 steps, privacy line. */
+/** Spec 5.3 Home: one sentence, ONE primary action, 3 steps, trust lines. */
 export default function Home() {
   return (
     <div className="flex flex-col gap-8">
@@ -18,24 +18,40 @@ export default function Home() {
             interpreter, no app to install for the other person — just a
             browser.
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
+          {/* One obvious primary action. Everything else in the hero is
+              a quiet text link, so a cold visitor's eye lands here. */}
+          <div className="mt-6">
             <Link to="/converse">
               <Button>
                 <MessagesSquare aria-hidden className="h-5 w-5" strokeWidth={1.75} />
                 Start a conversation
               </Button>
             </Link>
-            <Link to="/learn">
-              <Button variant="secondary">
-                <GraduationCap aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-                Learn signs
-              </Button>
+          </div>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-6">
+            <Link
+              to="/converse?guide=1"
+              className="inline-flex min-h-[44px] items-center font-bold text-primary underline"
+            >
+              New here? Try your first sign →
+            </Link>
+            <Link
+              to="/learn"
+              className="inline-flex min-h-[44px] items-center font-bold text-primary underline"
+            >
+              Learn signs at your own pace →
             </Link>
           </div>
-          <p className="mt-5 inline-flex items-center gap-2 font-bold">
-            <ShieldCheck aria-hidden className="h-5 w-5 text-success" strokeWidth={1.75} />
-            Your video never leaves your device.
-          </p>
+          <div className="mt-5 flex flex-col gap-2">
+            <p className="inline-flex items-center gap-2 font-bold">
+              <WifiOff aria-hidden className="h-5 w-5 text-success" strokeWidth={1.75} />
+              Works offline after the first load — no account, nothing to install.
+            </p>
+            <p className="inline-flex items-center gap-2 font-bold">
+              <ShieldCheck aria-hidden className="h-5 w-5 text-success" strokeWidth={1.75} />
+              Your video never leaves your device.
+            </p>
+          </div>
         </div>
         <AvatarStage plan={null} playKey={0} loopSignId="hello" showControls={false} />
       </section>
@@ -70,7 +86,7 @@ export default function Home() {
           any sign 3 to 5 times and EchoHands learns it on the spot. Your
           signs are stored only on this device.
         </p>
-        <Link to="/teach" className="mt-3 inline-block font-bold text-primary underline">
+        <Link to="/teach" className="mt-1 inline-flex min-h-[44px] items-center font-bold text-primary underline">
           Go to Teach a sign
         </Link>
       </section>

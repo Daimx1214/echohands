@@ -21,7 +21,7 @@ export function StatusBanner({ tone, message, actionLabel, onAction }: StatusBan
       <Icon aria-hidden className="h-5 w-5 shrink-0" strokeWidth={1.75} />
       <p className="min-w-0 flex-1 text-base">{message}</p>
       {actionLabel && onAction && (
-        <Button variant="secondary" onClick={onAction} className="min-h-[40px] px-3 py-1">
+        <Button variant="secondary" onClick={onAction} className="min-h-[44px] px-3 py-1">
           {actionLabel}
         </Button>
       )}

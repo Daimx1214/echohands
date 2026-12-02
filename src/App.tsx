@@ -42,7 +42,7 @@ function ThemeToggle() {
     <button
       onClick={() => setPrefs({ theme: isDark ? 'light' : 'dark' })}
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-      className="transition-state inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-card border border-line bg-surface"
+      className="transition-state inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-card border border-line bg-surface"
     >
       {isDark ? (
         <Sun aria-hidden className="h-5 w-5" strokeWidth={1.75} />
@@ -73,8 +73,11 @@ function useOnline(): boolean {
 function OfflineChip() {
   const online = useOnline();
   return online ? null : (
-    <span className="inline-flex h-10 items-center whitespace-nowrap rounded-full border border-accent px-3 text-xs font-bold sm:text-sm">
-      Offline — core still works
+    <span className="inline-flex h-11 items-center whitespace-nowrap rounded-full border border-accent px-3 text-xs font-bold sm:text-sm">
+      {/* Short label on narrow screens: the full sentence plus the logo,
+          theme toggle and Emergency pill overflowed a 360px header. */}
+      <span className="min-[420px]:hidden">Offline</span>
+      <span className="hidden min-[420px]:inline">Offline — core still works</span>
     </span>
   );
 }
@@ -105,7 +108,12 @@ function Layout() {
       >
         <NavLink to="/" className="flex items-center gap-2.5" aria-label="EchoHands home">
           <LogoMark />
-          <span className="font-display text-xl font-extrabold tracking-tight">EchoHands</span>
+          {/* Wordmark yields below 420px: logo text + toggle + Emergency
+              pill (+ the offline chip when offline) exceed the width of
+              a 360px header and pushed the Emergency pill off-screen. */}
+          <span className="hidden font-display text-xl font-extrabold tracking-tight min-[420px]:inline">
+            EchoHands
+          </span>
         </NavLink>
 
         <nav aria-label="Main" className="ml-4 hidden items-center gap-1 lg:flex">
@@ -225,7 +233,7 @@ function Layout() {
             key={to}
             to={to}
             className={({ isActive }) =>
-              `flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+              `flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-[11px] font-bold min-[420px]:text-xs ${
                 isActive ? 'text-accent' : 'text-ink'
               }`
             }
