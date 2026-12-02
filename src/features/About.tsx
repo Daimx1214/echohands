@@ -50,12 +50,13 @@ export default function About() {
             emergency services such as 1122.
           </li>
           <li>
-            The built-in starter sign gallery is synthetic — generated from
-            hand-crafted poses, not recorded from human signers. Recognition
-            is therefore most reliable for hands and conditions similar to
-            the samples, and it improves when real signs are recorded with
-            the Teach recorder. Accuracy numbers in the README state exactly
-            what was measured and on what data.
+            The recognizer's letter and word galleries are derived from
+            recordings of real signers and measured on held-out real data
+            (see the README for the numbers, including the weak signs);
+            the avatar's poses are still hand-crafted simplifications.
+            Recognition is therefore most reliable for hands and conditions
+            similar to the samples, and it improves when real signs are
+            recorded with the Teach recorder.
           </li>
           <li>
             Speaking into the app uses your browser's speech recognition,

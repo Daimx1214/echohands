@@ -2,11 +2,14 @@
 // signs, expressed in the parametric hand model (see handModel.ts).
 //
 // HONESTY NOTE: these poses are hand-crafted approximations of the real
-// signs, built so the recognition pipeline has a starter gallery. They are
-// NOT recorded from a human signer. The benchmark therefore measures
-// pipeline consistency on synthetic data, not real-hand accuracy — see
-// README.md and the About page. Real sessions recorded with the built-in
-// Teach recorder are how real accuracy is built up.
+// signs. They are NOT recorded from a human signer. They drive the
+// avatar and the Learn targets, and the recognizer's gallery mixes
+// samples generated from them with prototypes measured on real signers
+// (src/data/letter-means.json, src/data/word-means.json,
+// src/data/word-templates.json) — see README.md and the About page for
+// the measured real-hand accuracy and its limits. Real sessions
+// recorded with the built-in Teach recorder are how real accuracy is
+// built up further.
 import type { FingerSpec, HandPoseSpec, ThumbSpec } from '../vision/handModel';
 
 const f = (curl: number, spreadDeg = 0): FingerSpec => ({ curl, spreadDeg });
@@ -90,7 +93,11 @@ export const WORD_POSES: Record<string, HandPoseSpec> = {
   thank_you: pose(f(0.08), f(0.08), f(0.08), f(0.08), tSide),
   sorry: LETTER_POSES['A']!,
   help: LETTER_POSES['A']!,
-  emergency: pose(f(0.08, 10), f(0.08, 3), f(0.08, -6), f(0.08, -16), tOut),
+  // Real WLASL signers perform EMERGENCY with tense, half-curled hands
+  // held up and shaking (measured fingertip profile ~[1.2-1.5] per
+  // finger), not the wide-spread fingers this used to show (~[1.9-2.0])
+  // — pose updated to the measured form, 2026-12-02.
+  emergency: pose(f(0.45, 6), f(0.45, 2), f(0.45, -3), f(0.45, -9), tOut),
   doctor: pose(f(0.35), f(0.35), f(0.9), f(0.9), T([-0.3, 0.3, 0.1], [0.2, 0.5, 0.4], 0.3)),
   medicine: pose(f(0.75), f(0.5), f(0.75), f(0.75), T([-0.36, 0.38, 0.02], [-0.8, 0.4, 0.2], 0.2)),
   pain: pose(f(0.3), f(0.3, -4), f(0.85), f(0.85), T([-0.35, 0.35, 0.05], [-0.4, 0.8, 0.2], 0.3)),
@@ -111,7 +118,9 @@ export const WORD_POSES: Record<string, HandPoseSpec> = {
   how_much: pose(f(0.35, 6), f(0.35, 2), f(0.35, -3), f(0.35, -8), T([-0.33, 0.3, 0.08], [0.2, 0.6, 0.3], 0.4)),
   call: LETTER_POSES['Y']!,
   home: pose(f(0.62), f(0.62), f(0.62), f(0.62), T([-0.3, 0.45, 0.12], [0.5, 0.4, 0.25], 0.5)),
-  school: pose(f(0.04, 1), f(0.04, 0), f(0.04, -1), f(0.04, -2), T([-0.33, 0.35, 0.13], [1, 0.1, 0.1], 0.3)),
+  // Real SCHOOL is clapped with a fully open hand, thumb extended
+  // (measured thumb profile ~1.56, not the tucked ~0.73 this had).
+  school: pose(f(0.04, 1), f(0.04, 0), f(0.04, -1), f(0.04, -2), T([-0.36, 0.3, 0.03], [-0.3, 1, 0.08], 0.05)),
 };
 
 export interface MotionSpec {

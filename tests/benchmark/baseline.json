@@ -144,39 +144,39 @@
   "G3 static words": {
     "classes": {
       "CALL": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9545454545454546,
+        "coverage": 0.9166666666666666,
+        "total": 24
       },
       "DOCTOR": {
         "acceptedAccuracy": 1,
         "coverage": 1,
-        "total": 12
+        "total": 24
       },
       "EMERGENCY": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "coverage": 0.9583333333333334,
+        "total": 24
       },
       "FATHER": {
-        "acceptedAccuracy": 1,
-        "coverage": 0.9166666666666666,
-        "total": 12
+        "acceptedAccuracy": 0.8235294117647058,
+        "coverage": 0.7083333333333334,
+        "total": 24
       },
       "FOOD": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "coverage": 0.9583333333333334,
+        "total": 24
       },
       "FRIEND": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9,
+        "coverage": 0.8333333333333334,
+        "total": 24
       },
       "HOME": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.95,
+        "coverage": 0.8333333333333334,
+        "total": 24
       },
       "HOW MUCH": {
         "acceptedAccuracy": 1,
@@ -184,88 +184,121 @@
         "total": 12
       },
       "ME": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9545454545454546,
+        "coverage": 0.9166666666666666,
+        "total": 24
       },
       "MEDICINE": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "coverage": 0.7916666666666666,
+        "total": 24
       },
       "MOTHER": {
-        "acceptedAccuracy": 1,
-        "coverage": 0.8333333333333334,
-        "total": 12
+        "acceptedAccuracy": 0.7647058823529411,
+        "coverage": 0.7083333333333334,
+        "total": 24
       },
       "NAME": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "coverage": 0.875,
+        "total": 24
       },
       "PAIN": {
         "acceptedAccuracy": 1,
         "coverage": 1,
-        "total": 12
+        "total": 24
       },
       "SCHOOL": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9,
+        "coverage": 0.8333333333333334,
+        "total": 24
       },
       "TOILET": {
         "acceptedAccuracy": 1,
         "coverage": 1,
-        "total": 12
+        "total": 24
       },
       "WANT": {
         "acceptedAccuracy": 1,
         "coverage": 1,
-        "total": 12
+        "total": 24
       },
       "WATER": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9473684210526315,
+        "coverage": 0.7916666666666666,
+        "total": 24
       },
       "WHEN": {
-        "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "acceptedAccuracy": 0.9,
+        "coverage": 0.8333333333333334,
+        "total": 24
       },
       "YOU": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 12
+        "coverage": 0.9583333333333334,
+        "total": 24
       }
     },
     "overall": {
-      "acceptedAccuracy": 1,
-      "coverage": 0.9868421052631579
+      "acceptedAccuracy": 0.9568527918781726,
+      "coverage": 0.8873873873873874
     },
-    "confusions": []
+    "confusions": [
+      [
+        "MOTHER -> FATHER",
+        2
+      ],
+      [
+        "FATHER -> SCHOOL",
+        2
+      ],
+      [
+        "WATER -> NAME",
+        1
+      ],
+      [
+        "MOTHER -> FRIEND",
+        1
+      ],
+      [
+        "MOTHER -> HOME",
+        1
+      ],
+      [
+        "FATHER -> EMERGENCY",
+        1
+      ],
+      [
+        "FRIEND -> PAIN",
+        1
+      ],
+      [
+        "FRIEND -> WANT",
+        1
+      ]
+    ]
   },
   "G2 motion": {
     "classes": {
       "FAMILY": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "GOODBYE": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "HELLO": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "HELP": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "J": {
         "acceptedAccuracy": 1,
@@ -274,38 +307,38 @@
       },
       "NEED": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "NO": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "PLEASE": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "SORRY": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "THANK YOU": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "WHERE": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "YES": {
         "acceptedAccuracy": 1,
-        "coverage": 1,
-        "total": 6
+        "coverage": 0.75,
+        "total": 8
       },
       "Z": {
         "acceptedAccuracy": 1,
@@ -315,7 +348,7 @@
     },
     "overall": {
       "acceptedAccuracy": 1,
-      "coverage": 1
+      "coverage": 0.78
     },
     "confusions": []
   }

@@ -8,12 +8,16 @@
 // Gate targets (spec 9.1): G1/G3 accepted >= 95% with coverage >= 80%;
 // G2 (motion) accepted >= 95% with coverage >= 70%.
 //
-// IMPORTANT: the WORD and MOTION galleries are synthetic (hand-crafted
-// poses); the LETTER gallery is generated from canonical poses measured
-// on real hands (src/data/letter-means.json) with synthetic
-// augmentation. Either way these numbers measure pipeline consistency
-// under augmentation, not accuracy on real human hands — that is the
-// scripts/realdata/ harness's job. See README.md.
+// IMPORTANT: the LETTER gallery is generated from canonical poses
+// measured on real hands (src/data/letter-means.json) with synthetic
+// augmentation. The WORD gallery is now built the same way from real
+// WLASL signers (src/data/word-means.json phase prototypes + real
+// motion templates in src/data/word-templates.json), mixed with the
+// authored-pose samples so the forms the app teaches stay recognisable.
+// Either way these numbers measure pipeline consistency under
+// augmentation, not accuracy on real human hands — that is the
+// scripts/realdata/ and scripts/realdata-words/ harnesses' job. See
+// README.md.
 //
 // Regression guard: results are compared with baseline.json; any class
 // whose accepted accuracy drops by more than 2 points fails the run.
@@ -21,6 +25,14 @@
 // (100 -> 96.3%) and Q (100 -> 76.9%) dropped against the synthetic
 // baseline because real G/Q handshapes are genuinely diffuse — the
 // rebased numbers are the honest consistency of the shipped gallery.
+// Baseline rebased again 2026-12-02 for the real-data word gallery:
+// nine static word classes dropped from a synthetic-perfect 100%
+// (MOTHER 76.5%, FATHER 82.4%, FRIEND 90.0%, CALL/ME 95.5%, HOME/
+// WATER ~95%, SCHOOL/WHEN 90.0%) because real word-sign phase
+// prototypes are intrinsically more dispersed than the authored poses
+// they replaced — the same trade the letter rebase made, measured on
+// real signers by scripts/realdata-words/ (held-out top-1 13.2% ->
+// 34.6% static, 28.6% -> 33.3% motion).
 import { describe, it } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

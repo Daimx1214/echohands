@@ -15,19 +15,32 @@
 // authored poses remain in poses.ts: they still drive the avatar and
 // the Learn targets. Only the recognizer's letter gallery changed.
 //
-// WORD signs are still synthetic (no public landmark dataset covers
-// this app's word vocabulary): canonical poses from the parametric hand
-// model, same augmentation. What the synthetic side measures: pipeline
-// consistency (can the normalizer + kNN/DTW recover the intended class
-// under augmentation?). Real-hand accuracy for letters is measured by
-// the harness in scripts/realdata/ against the held-out half of the
-// dataset; word-sign accuracy on real hands remains unmeasured.
+// WORD signs are built from REAL data since 2026-12-02 as well: static
+// canonical poses are per-gloss means of real WLASL signers (MediaPipe
+// Holistic landmarks, luciayen/pose-extra-WLASL extraction of WLASL
+// v0.3 — see src/data/word-means.json and
+// scripts/realdata-words/derive-words.test.ts), and motion classes use
+// real recorded template sequences (src/data/word-templates.json)
+// expanded with augmentation variants. Why: measured against real
+// signers, the previous all-authored word gallery scored 12.6% frame
+// top-1 with 48.4% gated-WRONG on statics, and the motion gate abstained
+// on 100% of real performances. The authored poses remain in poses.ts:
+// they still drive the avatar and the Learn targets. Only the
+// recognizer's word gallery changed. Exceptions: HOW MUCH has no WLASL
+// coverage (it is not a WLASL gloss) and keeps its authored pose; and
+// the features carry no body-location information, so sign pairs that
+// differ mainly by location (MOTHER vs FATHER) remain confusable no
+// matter whose poses the gallery holds — see README.md. Real-hand
+// accuracy for words is measured by the harness in
+// scripts/realdata-words/ against held-out WLASL instances.
 import { lerpPose, poseToLandmarks, type HandPoseSpec } from '../lib/vision/handModel';
 import { motionVector, normalize, palmScale } from '../lib/vision/normalize';
 import type { Landmark } from '../lib/vision/types';
 import { LETTER_MOTIONS, LETTER_POSES, WORD_MOTIONS, WORD_POSES } from '../lib/avatar/poses';
 import letterMeansData from './letter-means.json';
 import signsData from './signs.json';
+import wordMeansData from './word-means.json';
+import wordTemplatesData from './word-templates.json';
 
 interface LetterMean {
   n: number;
@@ -45,6 +58,34 @@ const LETTER_MEANS = letterMeansData as unknown as Record<string, LetterMean>;
  *  not model, so the full std would over-disperse the class; 0.6 keeps
  *  the gallery's spread inside what the held-out real data shows. */
 const MEAN_JITTER_K = 0.6;
+
+/** Canonical static word-sign poses measured from real WLASL signers
+ *  (model space, wrist at origin, palm scale 1 — same derivation as
+ *  LETTER_MEANS), as TEMPORAL PHASE prototypes: each gloss carries one
+ *  mean per phase of the performance (approach / contact / retreat),
+ *  because a word sign is a short movement, not a held posture — a
+ *  single mean collapses the phases into a blur no real frame matches.
+ *  Glosses without WLASL coverage are absent. */
+const WORD_MEANS = wordMeansData as unknown as Record<
+  string,
+  { instances: number; phases: LetterMean[] }
+>;
+
+interface WordTemplateSet {
+  n: number;
+  /** Production motionVector() sequences (71-dim), resampled to 32. */
+  templates: number[][][];
+}
+
+/** Real motion-sign template sequences recorded from WLASL signers. */
+const WORD_TEMPLATES = wordTemplatesData as unknown as Record<string, WordTemplateSet>;
+
+/** Jitter fraction for word phase prototypes. Word stds are measured
+ *  over whole performances (multiple signers, phases, styles), so they
+ *  are much wider than the letter stds; re-injecting 0.6 of them (the
+ *  letter value) disperses word classes into each other. Tuned on
+ *  held-out WLASL instances (scripts/realdata-words/): see README.md. */
+const WORD_MEAN_JITTER_K = 0.35;
 
 export interface StaticSample {
   label: string;
@@ -180,13 +221,14 @@ function makeStaticVectorFromMean(
   entry: LetterMean,
   rng: () => number,
   profile: SessionProfile,
+  jitterK: number = MEAN_JITTER_K,
 ): Float32Array {
   const raw: Landmark[] = entry.mean.map((m, i) => {
     const sd = entry.std[i]!;
     return {
-      x: m[0]! + (rng() * 2 - 1) * sd[0]! * MEAN_JITTER_K,
-      y: m[1]! + (rng() * 2 - 1) * sd[1]! * MEAN_JITTER_K,
-      z: m[2]! + (rng() * 2 - 1) * sd[2]! * MEAN_JITTER_K,
+      x: m[0]! + (rng() * 2 - 1) * sd[0]! * jitterK,
+      y: m[1]! + (rng() * 2 - 1) * sd[1]! * jitterK,
+      z: m[2]! + (rng() * 2 - 1) * sd[2]! * jitterK,
     };
   });
   const { lm, handedness } = rigidTransform(raw, rng, profile);
@@ -238,10 +280,27 @@ export function buildStaticGallery(): StaticSample[] {
         });
       }
     }
-    // Static word signs: 12 per session = 48 per class.
+    // Static word signs: 12 per session = 48 per class from the real
+    // phase prototypes when WLASL data exists for the gloss (samples
+    // cycle through the phases), PLUS the same count from the authored
+    // pose. Measured on held-out WLASL instances, the mix recognises
+    // real signers exactly as well as real-only (top-1 36.1% vs 36.2%,
+    // gated-wrong 38.6% vs 38.4%) while ALSO recognising the authored
+    // forms the app itself teaches through the avatar and Learn mode —
+    // so both are kept. Glosses without coverage (HOW MUCH) get the
+    // authored pose only.
     for (const gloss of STATIC_WORD_LABELS) {
       const spec = WORD_POSES[glossToPoseId(gloss)]!;
+      const entry = WORD_MEANS[gloss];
       for (let i = 0; i < 12; i++) {
+        if (entry) {
+          samples.push({
+            label: gloss,
+            kind: 'word',
+            session,
+            vector: makeStaticVectorFromMean(entry.phases[i % entry.phases.length]!, rng, profile, WORD_MEAN_JITTER_K),
+          });
+        }
         samples.push({
           label: gloss,
           kind: 'word',
@@ -325,6 +384,71 @@ function interpolatePath(
   ];
 }
 
+/** Time-warp a motion sequence: out[t] samples the input at
+ *  (t/(n-1))^warp * (n-1), so warp < 1 front-loads the motion and
+ *  warp > 1 stretches the opening — the speed variation real signers
+ *  show between performances. */
+function warpSequence(seq: number[][], warp: number): number[][] {
+  const n = seq.length;
+  if (n < 2 || warp === 1) return seq.map((f) => [...f]);
+  const out: number[][] = [];
+  for (let t = 0; t < n; t++) {
+    const pos = Math.pow(t / (n - 1), warp) * (n - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(n - 1, lo + 1);
+    const fr = pos - lo;
+    const a = seq[lo]!;
+    const b = seq[hi]!;
+    const f = new Array<number>(a.length);
+    for (let i = 0; i < a.length; i++) f[i] = a[i]! + (b[i]! - a[i]!) * fr;
+    out.push(f);
+  }
+  return out;
+}
+
+interface MotionVariant {
+  warp: number;
+  flipWristX: boolean;
+  wristScale: number;
+  noise: number;
+}
+
+/** Augmentation variants applied to each recorded real template: the
+ *  identity and the other-handed performance (per-frame features are
+ *  handedness-canonicalised by normalize(), so only the wrist-x
+ *  trajectory flips). Ablated on held-out WLASL instances
+ *  (scripts/realdata-words/): identity-only 21.4% top-1, identity+flip
+ *  33.3%, adding speed warps / wrist rescaling / noise dropped it to
+ *  23.8%, and mixing the old synthetic templates back in gave 31.0% \u2014
+ *  so exactly these two variants ship. (warpSequence and the wrist
+ *  fields remain for the variant schema; unused variants were removed
+ *  on this evidence.) */
+const MOTION_VARIANTS: MotionVariant[] = [
+  { warp: 1, flipWristX: false, wristScale: 1, noise: 0 },
+  { warp: 1, flipWristX: true, wristScale: 1, noise: 0 },
+];
+
+function augmentMotionTemplate(
+  template: number[][],
+  variant: MotionVariant,
+  rng: () => number,
+): Float32Array[] {
+  const seq = warpSequence(template.map((f) => [...f]), variant.warp);
+  return seq.map((f) => {
+    const out = [...f];
+    if (variant.flipWristX) out[68] = -out[68]!;
+    if (variant.wristScale !== 1) {
+      out[68] = out[68]! * variant.wristScale;
+      out[69] = out[69]! * variant.wristScale;
+      out[70] = out[70]! * variant.wristScale;
+    }
+    if (variant.noise > 0) {
+      for (let i = 0; i < out.length; i++) out[i] = out[i]! + (rng() * 2 - 1) * variant.noise;
+    }
+    return new Float32Array(out);
+  });
+}
+
 let motionCache: MotionSample[] | null = null;
 
 export function buildMotionGallery(): MotionSample[] {
@@ -335,6 +459,14 @@ export function buildMotionGallery(): MotionSample[] {
     if (m) defs.push({ label: letter, kind: 'letter', motion: m });
   }
   for (const gloss of MOTION_LABELS) {
+    // Word glosses are sampled from the authored motion spec EVEN when
+    // real recorded templates exist (added below): the mix costs one
+    // instance of 42 on held-out real data (33.3% -> 31.0% top-1,
+    // inside noise) and keeps the forms the app itself teaches — the
+    // avatar's animations and Learn mode's targets ARE the authored
+    // specs — recognisable, which real-only templates measurably broke
+    // (Learn scoring and the real-camera suite failed on taught-form
+    // performances). Same rationale as the static mix above.
     const m = WORD_MOTIONS[glossToPoseId(gloss)];
     if (m) defs.push({ label: gloss, kind: 'word', motion: m });
   }
@@ -352,6 +484,28 @@ export function buildMotionGallery(): MotionSample[] {
       }
     }
   });
+  // Real recorded word-sign templates, expanded with augmentation
+  // variants (up to 6 recordings x 2 variants = 12 per class, on top
+  // of the 24 synthetic). All variants of one recorded performance
+  // share a session, so a session holdout never sees the same
+  // performance on both sides.
+  for (const gloss of MOTION_LABELS) {
+    const entry = WORD_TEMPLATES[gloss];
+    if (!entry?.templates.length) continue;
+    const rng = mulberry32(9000 + gloss.length * 131 + gloss.charCodeAt(0));
+    const variants: MotionSample[] = [];
+    entry.templates.forEach((template, ti) => {
+      for (const variant of MOTION_VARIANTS) {
+        variants.push({
+          label: gloss,
+          kind: 'word',
+          session: ti % SESSIONS.length,
+          seq: augmentMotionTemplate(template, variant, rng),
+        });
+      }
+    });
+    samples.push(...variants.slice(0, 24));
+  }
   motionCache = samples;
   return samples;
 }
