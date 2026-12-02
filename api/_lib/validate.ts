@@ -4,7 +4,7 @@ import { z } from 'zod';
 const tokenSchema = z
   .string()
   // Gloss tokens are ALL-CAPS; fingerspelled words travel in written
-  // case (see the token contract in src/lib/language/sentence-rules.ts),
+  // case (see the token contract in api/_lib/sentence-rules.ts),
   // so lowercase letters are valid token characters.
   .regex(/^[A-Za-z0-9_-]{1,32}$/, 'token must match ^[A-Za-z0-9_-]{1,32}$');
 

@@ -3,11 +3,11 @@
 import {
   buildSentence,
   sentencePreservesTokens,
-} from '../src/lib/language/sentence-rules';
-import { bodySize, clientIp, parseBody, type ApiRequest, type ApiResponse } from './_lib/http';
-import { checkRateLimit } from './_lib/ratelimit';
-import { sentenceRequestSchema, wireToGloss } from './_lib/validate';
-import { SENTENCE_SYSTEM_PROMPT, callLlm, llmConfigured, parseLlmJson } from './_lib/prompt';
+} from './_lib/sentence-rules.js';
+import { bodySize, clientIp, parseBody, type ApiRequest, type ApiResponse } from './_lib/http.js';
+import { checkRateLimit } from './_lib/ratelimit.js';
+import { sentenceRequestSchema, wireToGloss } from './_lib/validate.js';
+import { SENTENCE_SYSTEM_PROMPT, callLlm, llmConfigured, parseLlmJson } from './_lib/prompt.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   const started = Date.now();

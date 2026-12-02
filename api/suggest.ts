@@ -1,10 +1,10 @@
 // POST /api/suggest — spec 8.3. Same error shapes as /api/sentence;
 // rules fallback filters the phrasebook by role and signed prefix.
-import { ruleSuggestions } from '../src/lib/language/suggestions';
-import { bodySize, clientIp, parseBody, type ApiRequest, type ApiResponse } from './_lib/http';
-import { checkRateLimit } from './_lib/ratelimit';
-import { suggestRequestSchema, wireToGloss } from './_lib/validate';
-import { SUGGEST_SYSTEM_PROMPT, callLlm, llmConfigured, parseLlmJson } from './_lib/prompt';
+import { ruleSuggestions } from './_lib/suggestions.js';
+import { bodySize, clientIp, parseBody, type ApiRequest, type ApiResponse } from './_lib/http.js';
+import { checkRateLimit } from './_lib/ratelimit.js';
+import { suggestRequestSchema, wireToGloss } from './_lib/validate.js';
+import { SUGGEST_SYSTEM_PROMPT, callLlm, llmConfigured, parseLlmJson } from './_lib/prompt.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'POST') {
