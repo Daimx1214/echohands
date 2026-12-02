@@ -1,32 +1,33 @@
-/* EchoHands design tokens — spec section 4.6, copied exactly.
-   paper · pine · clay · danger · ink · overlay amber.
+/* EchoHands design tokens — refreshed palette (Dec 2026):
+   clean warm-white paper, deep confident green primary, vivid clay-coral
+   accent, amber skeleton overlay. Dark theme mirrors the same spirit.
    Rule (spec 4.3): no text colour may be used outside the verified pairs.
    The contrast-guard hook runs `npm run check:contrast` on this file. */
 :root {
-  --bg: #F5F1EA;
-  --surface: #FBF9F5;
-  --ink: #1C1A17;
-  --muted: #5E584F;
-  --line: #DDD6C9;
-  --primary: #1E4D40;
+  --bg: #F7F7F4;
+  --surface: #FFFFFF;
+  --ink: #17191C;
+  --muted: #55534C;
+  --line: #E1DFD6;
+  --primary: #0B5D43;
   --on-primary: #FFFFFF;
-  --accent: #A44720;
+  --accent: #C2410C;
   --danger: #B42318;
   --on-danger: #FFFFFF;
-  --success: #2F6B3E;
+  --success: #256B33;
   --overlay: #F2B84B;
   --radius: 10px;
 }
 
 :root[data-theme="dark"] {
-  --bg: #12110E;
-  --surface: #1C1A16;
-  --ink: #F1ECE2;
-  --muted: #B3AB9C;
-  --line: #34312A;
-  --primary: #7CCBAE;
-  --on-primary: #0E1A15;
-  --accent: #E69468;
+  --bg: #101214;
+  --surface: #1A1D1F;
+  --ink: #F2F2EC;
+  --muted: #B4B9B2;
+  --line: #2E3230;
+  --primary: #74D6AC;
+  --on-primary: #0A1F16;
+  --accent: #FF8A5C;
   --danger: #F2877B;
   --on-danger: #1A0805;
   --success: #8FD3A0;
@@ -34,14 +35,14 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #12110E;
-    --surface: #1C1A16;
-    --ink: #F1ECE2;
-    --muted: #B3AB9C;
-    --line: #34312A;
-    --primary: #7CCBAE;
-    --on-primary: #0E1A15;
-    --accent: #E69468;
+    --bg: #101214;
+    --surface: #1A1D1F;
+    --ink: #F2F2EC;
+    --muted: #B4B9B2;
+    --line: #2E3230;
+    --primary: #74D6AC;
+    --on-primary: #0A1F16;
+    --accent: #FF8A5C;
     --danger: #F2877B;
     --on-danger: #1A0805;
     --success: #8FD3A0;

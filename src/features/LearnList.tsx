@@ -108,7 +108,7 @@ export default function LearnList() {
               to={`/learn/letter-${letter}`}
               className="transition-state flex flex-col items-center gap-1 rounded-card border border-line bg-surface p-3"
             >
-              <span className="font-serif text-2xl font-black">{letter}</span>
+              <span className="font-display text-2xl font-black">{letter}</span>
               {dots(masteryDots(`letter-${letter}`, progress))}
             </Link>
           ))}

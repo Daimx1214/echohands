@@ -53,7 +53,8 @@ export default function Teach() {
       setCameraOn(false);
     } else {
       setCameraOn(true);
-      await tracking.start();
+      const live = await tracking.start();
+      if (!live) setCameraOn(false);
     }
   };
 
@@ -214,6 +215,28 @@ export default function Teach() {
               {cameraOn ? 'Stop camera' : 'Start camera'}
             </Button>
           </div>
+          {tracking.status === 'denied' && (
+            <StatusBanner
+              tone="error"
+              message="The camera is blocked. Check the browser's camera permission to record samples."
+            />
+          )}
+          {tracking.status === 'error' && (
+            <StatusBanner
+              tone="error"
+              message="The camera could not be started. Another app may be using it. Close other camera apps and try again."
+              actionLabel="Try again"
+              onAction={() => void toggleCamera()}
+            />
+          )}
+          {tracking.status === 'camera-only' && (
+            <StatusBanner
+              tone="warn"
+              message="Your camera is on, but hand tracking could not start, so samples cannot be recorded yet."
+              actionLabel="Try again"
+              onAction={() => void tracking.retryTracking()}
+            />
+          )}
           {countdown !== null && (
             <p className="text-2xl font-black" aria-live="polite">
               Get ready… {countdown}

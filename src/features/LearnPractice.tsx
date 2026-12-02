@@ -82,7 +82,8 @@ export default function LearnPractice() {
       setCameraOn(false);
     } else {
       setCameraOn(true);
-      await tracking.start();
+      const live = await tracking.start();
+      if (!live) setCameraOn(false);
     }
   };
 
@@ -248,6 +249,22 @@ export default function LearnPractice() {
             <StatusBanner
               tone="error"
               message="The camera is blocked, so practice scoring cannot run. You can still watch the target sign."
+            />
+          )}
+          {tracking.status === 'error' && (
+            <StatusBanner
+              tone="error"
+              message="The camera could not be started, so practice scoring cannot run. Another app may be using it. Close other camera apps and try again."
+              actionLabel="Try again"
+              onAction={() => void toggleCamera()}
+            />
+          )}
+          {tracking.status === 'camera-only' && (
+            <StatusBanner
+              tone="warn"
+              message="Your camera is on, but hand tracking could not start, so practice scoring cannot run yet. You can still watch the target sign."
+              actionLabel="Try again"
+              onAction={() => void tracking.retryTracking()}
             />
           )}
         </section>

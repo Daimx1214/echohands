@@ -42,12 +42,12 @@ function ThemeToggle() {
     <button
       onClick={() => setPrefs({ theme: isDark ? 'light' : 'dark' })}
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-      className="transition-state inline-flex h-14 w-14 items-center justify-center rounded-card border border-line bg-surface"
+      className="transition-state inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-card border border-line bg-surface"
     >
       {isDark ? (
-        <Sun aria-hidden className="h-6 w-6" strokeWidth={1.75} />
+        <Sun aria-hidden className="h-5 w-5" strokeWidth={1.75} />
       ) : (
-        <Moon aria-hidden className="h-6 w-6" strokeWidth={1.75} />
+        <Moon aria-hidden className="h-5 w-5" strokeWidth={1.75} />
       )}
     </button>
   );
@@ -73,52 +73,74 @@ function useOnline(): boolean {
 function OfflineChip() {
   const online = useOnline();
   return online ? null : (
-    <span className="inline-flex items-center rounded-full border border-accent px-3 py-1 text-sm font-bold">
-      Offline — core features still work
+    <span className="inline-flex h-10 items-center whitespace-nowrap rounded-full border border-accent px-3 text-xs font-bold sm:text-sm">
+      Offline — core still works
     </span>
   );
 }
 
+function LogoMark() {
+  return (
+    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-primary text-on-primary">
+      <Hand aria-hidden className="h-5 w-5" strokeWidth={1.75} />
+    </span>
+  );
+}
+
+const FOOTER_APP_LINKS = [
+  { to: '/converse', label: 'Conversation' },
+  { to: '/learn', label: 'Learn' },
+  { to: '/teach', label: 'Teach' },
+  { to: '/dictionary', label: 'Dictionary' },
+  { to: '/emergency', label: 'Emergency' },
+];
+
 function Layout() {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[1200px] flex-col px-4 pb-24 sm:px-6 lg:pb-8">
-      <header className="flex items-center gap-3 py-3">
-        <NavLink to="/" className="font-serif text-2xl font-black tracking-tight">
-          EchoHands
+      {/* One sticky row: logo, desktop nav, status + actions. */}
+      <header
+        className="sticky top-0 z-20 -mx-4 flex items-center gap-2 border-b border-line px-4 py-2 backdrop-blur-md sm:-mx-6 sm:gap-3 sm:px-6"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--bg) 85%, transparent)' }}
+      >
+        <NavLink to="/" className="flex items-center gap-2.5" aria-label="EchoHands home">
+          <LogoMark />
+          <span className="font-display text-xl font-extrabold tracking-tight">EchoHands</span>
         </NavLink>
+
+        <nav aria-label="Main" className="ml-4 hidden items-center gap-1 lg:flex">
+          {NAV.map(({ to, label }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `transition-state inline-flex min-h-[40px] items-center rounded-card px-3 text-[15px] font-bold ${
+                  isActive ? 'bg-primary text-on-primary' : 'text-ink hover:bg-surface'
+                }`
+              }
+            >
+              {label}
+            </NavLink>
+          ))}
+          <NavLink
+            to="/about"
+            className={({ isActive }) =>
+              `transition-state inline-flex min-h-[40px] items-center rounded-card px-3 text-[15px] font-bold ${
+                isActive ? 'bg-primary text-on-primary' : 'text-ink hover:bg-surface'
+              }`
+            }
+          >
+            About
+          </NavLink>
+        </nav>
+
         <div className="flex-1" />
         <OfflineChip />
         <ThemeToggle />
         <EmergencyButton />
       </header>
 
-      <nav aria-label="Main" className="mb-4 hidden gap-1 lg:flex">
-        {NAV.map(({ to, label }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              `transition-state inline-flex min-h-[48px] items-center rounded-card px-4 font-bold ${
-                isActive ? 'bg-primary text-on-primary' : 'text-ink hover:bg-surface'
-              }`
-            }
-          >
-            {label}
-          </NavLink>
-        ))}
-        <NavLink
-          to="/about"
-          className={({ isActive }) =>
-            `transition-state inline-flex min-h-[48px] items-center rounded-card px-4 font-bold ${
-              isActive ? 'bg-primary text-on-primary' : 'text-ink hover:bg-surface'
-            }`
-          }
-        >
-          About
-        </NavLink>
-      </nav>
-
-      <main className="flex-1">
+      <main className="flex-1 pt-5">
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/converse" element={<Converse />} />
@@ -133,11 +155,64 @@ function Layout() {
         </Routes>
       </main>
 
-      <footer className="mt-10 border-t border-line pt-4 pb-2 text-sm text-muted">
-        <p>
-          EchoHands — built with Kiro for Kiroween 2026 (Frankenstein). Open
-          source under the MIT license. Your video never leaves your device.
-        </p>
+      <footer className="mt-12 border-t border-line pt-8 text-sm text-muted">
+        <div className="grid gap-8 sm:grid-cols-[1.4fr_1fr_1fr]">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <LogoMark />
+              <span className="font-display text-lg font-extrabold tracking-tight text-ink">
+                EchoHands
+              </span>
+            </div>
+            <p className="mt-3 max-w-xs">
+              A two-way bridge between sign language and spoken English.
+            </p>
+          </div>
+          <nav aria-label="App">
+            <p className="font-display font-bold text-ink">App</p>
+            <ul className="mt-3 flex flex-col gap-2">
+              {FOOTER_APP_LINKS.map(({ to, label }) => (
+                <li key={to}>
+                  <NavLink to={to} className="transition-state hover:text-ink">
+                    {label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <nav aria-label="Project">
+            <p className="font-display font-bold text-ink">Project</p>
+            <ul className="mt-3 flex flex-col gap-2">
+              <li>
+                <NavLink to="/about" className="transition-state hover:text-ink">
+                  About
+                </NavLink>
+              </li>
+              <li>
+                <NavLink to="/settings" className="transition-state hover:text-ink">
+                  Settings
+                </NavLink>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/Daimx1214/echohands"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="transition-state hover:text-ink"
+                >
+                  GitHub
+                </a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+          <p>
+            EchoHands — built with Kiro for Kiroween 2026 (Frankenstein). Open
+            source under the MIT license.
+          </p>
+          <p>Your video never leaves your device.</p>
+        </div>
       </footer>
 
       {/* Mobile bottom tab bar — spec 5.1: 5 tabs, thumb-reachable. */}

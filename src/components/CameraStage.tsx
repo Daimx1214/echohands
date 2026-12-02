@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Hand, LoaderCircle, SunDim, VideoOff } from 'lucide-react';
+import { Hand, LoaderCircle, SunDim, TriangleAlert, VideoOff } from 'lucide-react';
 import type { HandTracking } from '../hooks/useHandTracking';
 import { HAND_CONNECTIONS } from '../lib/vision/types';
 
@@ -69,6 +69,12 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
     if (status === 'denied' || status === 'error' || status === 'unsupported') {
       return { icon: <VideoOff aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Camera off' };
     }
+    if (status === 'camera-only') {
+      return {
+        icon: <TriangleAlert aria-hidden className="h-4 w-4" strokeWidth={1.75} />,
+        text: 'Camera is on — hand tracking could not start',
+      };
+    }
     if (qualityIssue === 'low-light' || qualityIssue === 'too-dark') {
       return { icon: <SunDim aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Low light' };
     }
@@ -92,10 +98,17 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
         aria-hidden
         className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100"
       />
-      <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-sm font-bold text-ink shadow-sm">
+      <div className="absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-surface px-3 py-1 text-sm font-bold text-ink shadow-sm">
         {chip.icon}
         <span>{chip.text}</span>
       </div>
+      {status === 'loading' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 px-6 text-center text-white">
+          <LoaderCircle aria-hidden className="h-8 w-8 animate-spin" strokeWidth={1.75} />
+          <p className="text-2xl font-bold">{loadProgress}%</p>
+          <p className="text-sm">Loading hand tracking… the camera picture appears first</p>
+        </div>
+      )}
     </div>
   );
 }

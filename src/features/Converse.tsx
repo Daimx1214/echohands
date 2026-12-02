@@ -205,13 +205,17 @@ export default function Converse() {
   }, [cameraOn, subMode, letterClassifier, wordClassifier, motionClassifier, customClassifier]);
 
   // ---- Camera controls ----
+  // The button label must reflect reality: cameraOn only stays true when
+  // a live stream actually exists. If start fails, revert immediately so
+  // the button never says "Stop camera" over a dead stage.
   const toggleCamera = async () => {
     if (cameraOn) {
       tracking.stop();
       setCameraOn(false);
     } else {
       setCameraOn(true);
-      await tracking.start();
+      const live = await tracking.start();
+      if (!live) setCameraOn(false);
     }
   };
 
@@ -354,6 +358,22 @@ export default function Converse() {
           onAction={() => setMode('type')}
         />
       )}
+      {tracking.status === 'error' && (
+        <StatusBanner
+          tone="error"
+          message="The camera could not be started. Another app may be using it, or the camera may have glitched. Close other camera apps and try again, or use typing instead."
+          actionLabel="Try again"
+          onAction={() => void toggleCamera()}
+        />
+      )}
+      {tracking.status === 'camera-only' && (
+        <StatusBanner
+          tone="warn"
+          message="Your camera is on, but hand tracking could not start, so signs will not be recognised yet. Try loading tracking again, or use typing instead."
+          actionLabel="Try again"
+          onAction={() => void tracking.retryTracking()}
+        />
+      )}
       {(tracking.qualityIssue === 'low-light' || tracking.qualityIssue === 'too-dark') &&
         cameraOn && (
           <StatusBanner
@@ -376,7 +396,7 @@ export default function Converse() {
             role="tab"
             aria-selected={mode === m}
             onClick={() => setMode(m)}
-            className={`min-h-[48px] px-5 font-bold ${mode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
+            className={`min-h-[44px] px-5 font-bold ${mode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
           >
             {label}
           </button>
@@ -433,7 +453,7 @@ export default function Converse() {
                     key={m}
                     onClick={() => setSubMode(m)}
                     aria-pressed={subMode === m}
-                    className={`min-h-[48px] px-4 font-bold ${subMode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
+                    className={`min-h-[44px] px-4 font-bold ${subMode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
                   >
                     {label}
                   </button>

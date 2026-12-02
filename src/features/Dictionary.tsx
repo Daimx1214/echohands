@@ -144,7 +144,7 @@ export default function Dictionary() {
                 title={handshape}
                 aria-label={`Letter ${letter}: ${handshape}`}
                 onClick={() => play([{ type: 'spell', id: letter, ms: 1200 }], null)}
-                className="transition-state inline-flex h-12 w-12 items-center justify-center rounded-card border border-line bg-surface font-serif text-xl font-black"
+                className="transition-state inline-flex h-12 w-12 items-center justify-center rounded-card border border-line bg-surface font-display text-xl font-black"
               >
                 {letter}
               </button>

@@ -30,6 +30,8 @@ export type TrackerStatus = 'idle' | 'loading' | 'ready' | 'error';
 export class MediaPipeTracker implements Tracker {
   private hands: HandLandmarker | null = null;
   private face: FaceLandmarker | null = null;
+  private vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
+  private _faceAvailable = false;
   private raf = 0;
   private video: HTMLVideoElement | null = null;
   private lastVideoTime = -1;
@@ -55,27 +57,66 @@ export class MediaPipeTracker implements Tracker {
     this.onProgress?.(pct);
   }
 
+  /** True once the (optional) face model loaded; face grammar is an
+   *  enhancement, never a requirement for hand tracking to run. */
+  get faceAvailable(): boolean {
+    return this._faceAvailable;
+  }
+
   async start(video: HTMLVideoElement): Promise<void> {
     if (this._status === 'ready' || this._status === 'loading') return;
     this._status = 'loading';
     this.video = video;
-    try {
-      this.setProgress(10);
-      const vision = await FilesetResolver.forVisionTasks('/wasm');
-      this.setProgress(40);
-      const handOptions = (delegate: 'GPU' | 'CPU') => ({
-        baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate },
-        runningMode: 'VIDEO' as const,
-        numHands: 2,
-        minHandDetectionConfidence: 0.6,
-        minTrackingConfidence: 0.6,
-      });
+    // The hand model is the only hard requirement. If the first vision
+    // init fails (flaky wasm/model fetch on a phone), retry the whole
+    // init once before giving up.
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        this.hands = await HandLandmarker.createFromOptions(vision, handOptions('GPU'));
-      } catch {
-        this.hands = await HandLandmarker.createFromOptions(vision, handOptions('CPU'));
+        await this.initHands();
+        this._status = 'ready';
+        this.loop();
+        // Face loads afterwards, fail-soft: its failure must never fail
+        // start — face features simply stay unavailable.
+        void this.loadFace();
+        return;
+      } catch (err) {
+        lastErr = err;
+        try {
+          this.hands?.close();
+        } catch {
+          // already closed
+        }
+        this.hands = null;
       }
-      this.setProgress(70);
+    }
+    this._status = 'error';
+    throw lastErr;
+  }
+
+  private async initHands(): Promise<void> {
+    this.setProgress(10);
+    const vision = await FilesetResolver.forVisionTasks('/wasm');
+    this.vision = vision;
+    this.setProgress(40);
+    const handOptions = (delegate: 'GPU' | 'CPU') => ({
+      baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate },
+      runningMode: 'VIDEO' as const,
+      numHands: 2,
+      minHandDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6,
+    });
+    try {
+      this.hands = await HandLandmarker.createFromOptions(vision, handOptions('GPU'));
+    } catch {
+      this.hands = await HandLandmarker.createFromOptions(vision, handOptions('CPU'));
+    }
+    this.setProgress(75);
+  }
+
+  private async loadFace(): Promise<void> {
+    try {
+      if (!this.vision) return;
       const faceOptions = (delegate: 'GPU' | 'CPU') => ({
         baseOptions: { modelAssetPath: '/models/face_landmarker.task', delegate },
         runningMode: 'VIDEO' as const,
@@ -84,16 +125,17 @@ export class MediaPipeTracker implements Tracker {
         outputFacialTransformationMatrixes: true,
       });
       try {
-        this.face = await FaceLandmarker.createFromOptions(vision, faceOptions('GPU'));
+        this.face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('GPU'));
       } catch {
-        this.face = await FaceLandmarker.createFromOptions(vision, faceOptions('CPU'));
+        this.face = await FaceLandmarker.createFromOptions(this.vision, faceOptions('CPU'));
       }
+      this._faceAvailable = true;
+    } catch {
+      // Fail-soft by design: no face grammar, hand tracking unaffected.
+      this.face = null;
+      this._faceAvailable = false;
+    } finally {
       this.setProgress(100);
-      this._status = 'ready';
-      this.loop();
-    } catch (err) {
-      this._status = 'error';
-      throw err;
     }
   }
 
@@ -155,6 +197,7 @@ export class MediaPipeTracker implements Tracker {
     }
     this.hands = null;
     this.face = null;
+    this._faceAvailable = false;
     this._status = 'idle';
     this.video = null;
     this.lastVideoTime = -1;
