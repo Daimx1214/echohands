@@ -10,7 +10,7 @@ import { useAppStore } from '../app/store';
 import signsData from '../data/signs.json';
 import { buildMotionGallery } from '../data/gallery';
 import { DtwClassifier } from '../lib/classify/motion-dtw';
-import { scoreSign, type SignScore } from '../lib/classify/scoring';
+import { scoreMotion, scoreSign, type SignScore } from '../lib/classify/scoring';
 import { type PlanItem } from '../lib/avatar/animator';
 import { LETTER_POSES, WORD_POSES } from '../lib/avatar/poses';
 import { poseToLandmarks } from '../lib/vision/handModel';
@@ -69,6 +69,18 @@ export default function LearnPractice() {
     [isLetter, letter],
   );
 
+  // Per-sign state must never bleed across signs: moving from one
+  // practice page to another reuses this component (same route, new
+  // :id), so without a reset the previous sign's score — and its
+  // recorded pass — would carry over to the new sign.
+  useEffect(() => {
+    recorded.current = false;
+    setScore(null);
+    motionBuffer.current = [];
+    lastScoreAt.current = 0;
+    lastMotionAt.current = 0;
+  }, [id]);
+
   // Letters: replay the pose on a loop so the learner can study it.
   useEffect(() => {
     if (!isLetter) return;
@@ -107,13 +119,12 @@ export default function LearnPractice() {
             motionVector(f.lm, f.handedness, first.lm[0]!, palmScale(first.lm)),
           );
           const pred = motionClassifier.predict(seq);
-          if (pred) {
-            const overall =
-              pred.label === sign.gloss
-                ? Math.round(50 + pred.confidence * 50)
-                : Math.round(30 * pred.confidence);
-            setScore({ overall, fingers: [], passed: overall >= 80 });
-          }
+          // Honest scoring: the same gate Converse applies, and the
+          // score itself comes from the absolute DTW distance to this
+          // sign's templates (see scoreMotion in classify/scoring.ts).
+          setScore(
+            scoreMotion(pred, sign.gloss, motionClassifier.distanceTo(seq, sign.gloss)),
+          );
         }
         return;
       }

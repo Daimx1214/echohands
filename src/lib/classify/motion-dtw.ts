@@ -60,9 +60,21 @@ export function dtwDistance(
   return prev[m - 1]! / (n + m);
 }
 
+export interface RankedClass {
+  label: string;
+  kind: Prediction['kind'];
+  /** Mean DTW distance to the class's 3 closest templates (lower = closer). */
+  dist: number;
+}
+
 export class DtwClassifier implements MotionClassifier {
   private readonly templates: DtwTemplate[];
   private readonly band: number;
+  // Memo of the last ranking, keyed by the caller's sequence reference:
+  // predict() followed by distanceTo() on the same sequence (the Learn
+  // scoring path) costs one ranking, not two. Callers always pass a
+  // freshly built sequence, so the reference cannot go stale.
+  private rankCache: { seq: Float32Array[]; ranked: RankedClass[] } | null = null;
 
   constructor(templates: DtwTemplate[], band = 8) {
     this.templates = templates.map((t) => ({
@@ -76,8 +88,9 @@ export class DtwClassifier implements MotionClassifier {
     return this.templates.length;
   }
 
-  predict(seq: Float32Array[]): Prediction | null {
-    if (this.templates.length === 0 || seq.length < 6) return null;
+  /** Per-class distances for a sequence, closest class first. */
+  private ranked(seq: Float32Array[]): RankedClass[] {
+    if (this.rankCache && this.rankCache.seq === seq) return this.rankCache.ranked;
     const input = resampleSequence(seq, SEQUENCE_LENGTH);
     // Per class: mean of the 3 closest templates (robust to one bad template).
     const perClass = new Map<string, { kind: Prediction['kind']; dists: number[] }>();
@@ -98,6 +111,13 @@ export class DtwClassifier implements MotionClassifier {
         };
       })
       .sort((a, b) => a.dist - b.dist);
+    this.rankCache = { seq, ranked };
+    return ranked;
+  }
+
+  predict(seq: Float32Array[]): Prediction | null {
+    if (this.templates.length === 0 || seq.length < 6) return null;
+    const ranked = this.ranked(seq);
 
     const best = ranked[0];
     if (!best) return null;
@@ -113,5 +133,17 @@ export class DtwClassifier implements MotionClassifier {
       margin: (d2 - d1) / Math.max(d2, 1e-9),
       kind: best.kind,
     };
+  }
+
+  /**
+   * The DTW distance from a sequence to one class — the same number
+   * predict() ranks by — or null when the class is unknown or the
+   * sequence is too short to judge. Learn scoring uses this so a score
+   * can reflect how close the match actually was, not just that the
+   * class ranked first.
+   */
+  distanceTo(seq: Float32Array[], label: string): number | null {
+    if (this.templates.length === 0 || seq.length < 6) return null;
+    return this.ranked(seq).find((r) => r.label === label)?.dist ?? null;
   }
 }
