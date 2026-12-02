@@ -15,11 +15,34 @@ import { loadPrefs } from './lib/storage/prefs';
 applyTheme(loadPrefs().theme);
 
 // PWA: register the precaching service worker in production builds only.
+// Update flow: when a newer build's worker takes control, reload once so
+// returning visitors never stay stuck on a stale cached version. Also poll
+// for updates every minute and whenever the tab becomes visible again.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Offline support is a progressive enhancement; the app still runs.
-    });
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        const check = () => {
+          reg.update().catch(() => {
+            // Offline or transient failure; the next check will retry.
+          });
+        };
+        window.setInterval(check, 60_000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) check();
+        });
+      })
+      .catch(() => {
+        // Offline support is a progressive enhancement; the app still runs.
+      });
   });
 }
 
