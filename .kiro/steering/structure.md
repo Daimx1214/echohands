@@ -2,28 +2,33 @@
 
 ```
 src/
-  components/   UI components (Conversation, Avatar, LearnMode, Emergency, …)
-  hooks/        useHandTracking, useFaceGrammar, useSpeech, useClassifier
-  lib/          pure logic: landmarks, classifiers, sentence, llm, customSigns,
-                dictionary (sign metadata + avatar animation map), storage
-  data/         curated sign definitions, phrase presets, avatar assets index
+  components/   UI components (AvatarStage, CameraStage, TokenStrip, …)
+  features/     route-level screens (Converse, Learn, Teach, Dictionary,
+                Emergency, Settings, Home, About)
+  hooks/        useHandTracking
+  lib/          pure logic, by area: vision, classify, face, language,
+                speech, avatar, storage
+  data/         curated sign definitions (signs.json, alphabet.json),
+                phrase presets, real-data galleries (letter-means.json,
+                word-means.json, word-templates.json, gallery.ts)
   styles/       Tailwind + theme tokens
 tests/
   unit/         vitest unit tests
   property/     fast-check property tests
-  benchmarks/   classifier accuracy benchmarks (fixtures of landmark frames)
+  benchmark/    classifier accuracy benchmark + regression baseline
 public/
   models/       MediaPipe model files / wasm (cached by the PWA)
 .kiro/
   steering/     product.md, tech.md, structure.md
-  specs/echohands/  requirements.md, design.md, tasks.md
+  specs/        echohands, vision, classifiers, conversation, teach,
+                emergency, mcp (each: requirements.md, design.md, tasks.md)
   hooks/        agent hook definitions
-  agents/       custom agent configs (sign-data, a11y-reviewer)
+  agents/       custom agent configs (a11y-reviewer)
 ```
 
 Rules:
 - `lib/` never imports React. `components/` never import MediaPipe directly.
-- One sign = one entry in `src/data/signs.ts` (id, gloss, type: static|motion,
+- One sign = one entry in `src/data/signs.json` (id, gloss, type: static|motion,
   avatar animation key, category).
-- The MCP sign-dictionary server lives in `tools/sign-mcp/` and reads the same
-  `src/data/signs.ts` export (JSON mirror in `tools/sign-mcp/signs.json`).
+- The MCP sign-dictionary server lives in `mcp-server/` and reads the same
+  `src/data/signs.json` + `alphabet.json` files the app uses.

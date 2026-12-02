@@ -6,7 +6,7 @@ A deaf user signs to the webcam and EchoHands speaks the sentence aloud. A heari
 
 ## What works today
 
-- **Converse** (`/converse`) — webcam hand tracking (MediaPipe, self-hosted), static kNN + motion DTW recognition over the 30 launch signs and A–Z fingerspelling, a confidence gate (≥ 0.80 confidence, ≥ 0.20 margin) that stays silent rather than guessing, token smoothing, one-tap SEND that builds a sentence and speaks it, a Speak mode (speech-to-text → avatar) and a Type mode, next-sign predictions, and raised-eyebrow question detection that adds the "?" and question intonation.
+- **Converse** (`/converse`) — webcam hand tracking (MediaPipe, self-hosted), static kNN + motion DTW recognition over the 30 launch signs and A–Z fingerspelling, a confidence gate (≥ 0.65 confidence, ≥ 0.20 margin) that stays silent rather than guessing, token smoothing, one-tap SEND that builds a sentence and speaks it, a Speak mode (speech-to-text → avatar) and a Type mode, next-sign predictions, and raised-eyebrow question detection that adds the "?" and question intonation.
 - **Emergency** (`/emergency`) — works fully offline; the help message speaks aloud on open where the browser allows sound, and on the first tap where it doesn't (browsers block audio before any interaction, e.g. on a deep link); giant tap targets, an avatar playing the emergency script, and one-tap dialling of the number saved in Settings.
 - **Learn** (`/learn`, `/learn/:id`) — all 30 signs plus the alphabet, with live per-finger scoring and plain-language hints ("Straighten your index finger").
 - **Teach** (`/teach`) — record 3–5 samples of your own sign, name it, and it is recognized immediately (on-device kNN over IndexedDB). Conflict warnings when a new sign is too close to an existing one. Export everything as JSON.
@@ -30,7 +30,7 @@ A deaf user signs to the webcam and EchoHands speaks the sentence aloud. A heari
 npm install --legacy-peer-deps
 npm run dev        # local dev server
 npm run build      # production build (dist/)
-npm test           # unit + property + benchmark suites (66 tests)
+npm test           # unit + property + benchmark suites (169 tests)
 npm run bench      # classifier benchmark with regression guard
 npm run check:contrast   # WCAG contrast audit of the design tokens
 ```

@@ -29,5 +29,5 @@ real conversation without a human interpreter.
   for those signs, face-grammar punctuation. Not full sign-language grammar.
 
 ## Tone
-Warm, human, zero jargon in the UI. Halloween-spooky accents are decorative
-only (Costume-grade polish) and never reduce readability.
+Warm, human, zero jargon in the UI. The design is clean and vivid with large
+type; decoration never reduces readability.
