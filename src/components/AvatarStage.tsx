@@ -41,9 +41,11 @@ export function AvatarStage({
   showControls = true,
 }: AvatarStageProps) {
   // The Settings avatar-speed preference is the DEFAULT playback speed
-  // everywhere the avatar plays; the on-stage buttons adjust it locally
-  // from there (and follow the preference when it changes in Settings).
+  // everywhere the avatar plays, and the on-stage buttons WRITE THROUGH
+  // to it — a speed picked on stage used to be local-only, silently
+  // resetting to the Settings value on the next page load.
   const prefSpeed = useAppStore((s) => s.prefs.avatarSpeed);
+  const setPrefs = useAppStore((s) => s.setPrefs);
   const [sample, setSample] = useState<PlanSample>({ lm: null, caption: '', done: false });
   const [speed, setSpeed] = useState<number>(prefSpeed);
   const [paused, setPaused] = useState(false);
@@ -129,6 +131,14 @@ export function AvatarStage({
     }
   };
 
+  // Controls must not pretend to work when there is nothing to act
+  // on: with no plan and no loop preview, Pause/Replay are disabled;
+  // once a plan has finished, Pause is pointless but Replay is not.
+  const hasPlan = (plan !== null && plan.length > 0) || loopSignId !== null;
+  const planFinished = plan !== null && plan.length > 0 && sample.done;
+  const canPause = hasPlan && !planFinished;
+  const canReplay = hasPlan;
+
   const idlePose = WORD_POSES['hello'];
   const lm: Landmark[] | null =
     sample.lm ?? (idlePose ? poseToLandmarks(idlePose) : null);
@@ -181,13 +191,14 @@ export function AvatarStage({
       </p>
       {showControls && (
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-          <Button variant="secondary" onClick={togglePause} aria-label={paused ? 'Play' : 'Pause'}>
+          <Button variant="secondary" onClick={togglePause} disabled={!canPause} aria-label={paused ? 'Play' : 'Pause'}>
             {paused ? <Play aria-hidden className="h-5 w-5" strokeWidth={1.75} /> : <Pause aria-hidden className="h-5 w-5" strokeWidth={1.75} />}
             {paused ? 'Play' : 'Pause'}
           </Button>
           <Button
             variant="secondary"
             onClick={() => setLocalKey((k) => k + 1)}
+            disabled={!canReplay}
             aria-label="Replay"
           >
             <RotateCcw aria-hidden className="h-5 w-5" strokeWidth={1.75} />
@@ -197,7 +208,10 @@ export function AvatarStage({
             {SPEEDS.map((s) => (
               <button
                 key={s}
-                onClick={() => setSpeed(s)}
+                onClick={() => {
+                  setSpeed(s);
+                  setPrefs({ avatarSpeed: s });
+                }}
                 aria-pressed={speed === s}
                 className={`min-h-[48px] px-3 font-bold ${speed === s ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
               >

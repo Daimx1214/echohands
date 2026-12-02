@@ -266,13 +266,13 @@ export default function Teach() {
           {tracking.status === 'denied' && (
             <StatusBanner
               tone="error"
-              message="The camera is blocked. Check the browser's camera permission to record samples."
+              message={`The camera is blocked. Check the browser's camera permission to record samples.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
             />
           )}
           {tracking.status === 'error' && (
             <StatusBanner
               tone="error"
-              message="The camera could not be started. Another app may be using it. Close other camera apps and try again."
+              message={`The camera could not be started. Another app may be using it. Close other camera apps and try again.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
               actionLabel="Try again"
               onAction={() => void toggleCamera()}
             />

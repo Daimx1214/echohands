@@ -271,13 +271,25 @@ export default function Converse() {
 
   /** Leaving Sign mode stops the camera: the camera column is only
    *  shown in Sign mode, and a live camera behind the Speak/Type panels
-   *  would be invisible to the user while still watching them. */
+   *  would be invisible to the user while still watching them.
+   *
+   *  Any pending fingerspelled word is FLUSHED into the token list
+   *  first: it used to survive mode switches invisibly in the buffer
+   *  and sneak into the next Send. Flushed, it sits in the strip where
+   *  the user can see (and remove) it — no invisible word is ever sent. */
   const switchMode = (m: Mode) => {
+    flushSpellWord();
     if (m !== 'sign' && cameraOn) {
       tracking.stop();
       setCameraOn(false);
     }
     setMode(m);
+  };
+
+  /** Same flush rule for the Word signs <-> Fingerspell sub-mode switch. */
+  const switchSubMode = (m: SignSubMode) => {
+    flushSpellWord();
+    setSubMode(m);
   };
 
   // ---- Camera controls ----
@@ -317,8 +329,13 @@ export default function Converse() {
     [messages],
   );
 
+  /** Synchronous send guard: the `sending` STATE alone cannot stop a
+   *  double submit — two taps inside one render both read the stale
+   *  state and pass. The ref flips immediately, before any re-render. */
+  const sendingRef = useRef(false);
+
   const onSend = async () => {
-    if (sending) return;
+    if (sendingRef.current) return;
     // Include a spelled word that has not hit a word boundary yet
     // (in written case, per the token contract in sentence-rules.ts).
     const pending = spellBuffer.current;
@@ -326,22 +343,27 @@ export default function Converse() {
       ? [...tokensRef.current, pending.charAt(0) + pending.slice(1).toLowerCase()]
       : tokensRef.current;
     if (toSend.length === 0) return;
+    sendingRef.current = true;
     spellBuffer.current = '';
     setSpellDisplay('');
     setSending(true);
-    const question = detector.current.wasQuestion(performance.now());
-    const result = await fetchSentence(toSend, {
-      question,
-      smartSentences: prefs.smartSentences,
-      context: { role: prefs.contextRole, history: historyForApi() },
-    });
-    addMessage('sign', result.sentence);
-    setCaption(result.sentence);
-    if (speakAloud) void speak(result.sentence, { question });
-    commitTokens([]);
-    undoStack.current = [];
-    setUndoDepth(0);
-    setSending(false);
+    try {
+      const question = detector.current.wasQuestion(performance.now());
+      const result = await fetchSentence(toSend, {
+        question,
+        smartSentences: prefs.smartSentences,
+        context: { role: prefs.contextRole, history: historyForApi() },
+      });
+      addMessage('sign', result.sentence);
+      setCaption(result.sentence);
+      if (speakAloud) void speak(result.sentence, { question });
+      commitTokens([]);
+      undoStack.current = [];
+      setUndoDepth(0);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   const onPickSuggestion = (text: string) => {
@@ -375,6 +397,10 @@ export default function Converse() {
       const clean = text.trim();
       if (!clean) return;
       addMessage('speech', clean);
+      // The sentence area must show what was said/typed — it used to
+      // keep reading "Your sentence will appear here" for everything
+      // delivered from Speak/Type mode (only signed sends set it).
+      setCaption(clean);
       setAvatarPlan(planSigns(clean));
       setPlayKey((k) => k + 1);
     },
@@ -442,15 +468,31 @@ export default function Converse() {
     [],
   );
 
+  /** Calibration timers live in refs so they can be cancelled: they
+   *  used to survive unmount (and stack up on re-clicks), still
+   *  sampling and calling setState on a page the user had left. */
+  const calInterval = useRef<number | null>(null);
+  const calTimeout = useRef<number | null>(null);
+
+  const clearCalTimers = useCallback(() => {
+    if (calInterval.current !== null) window.clearInterval(calInterval.current);
+    if (calTimeout.current !== null) window.clearTimeout(calTimeout.current);
+    calInterval.current = null;
+    calTimeout.current = null;
+  }, []);
+
+  useEffect(() => clearCalTimers, [clearCalTimers]);
+
   const calibrateFace = () => {
+    clearCalTimers();
     setCalStatus('Look at the camera with a relaxed face…');
     const samples: number[] = [];
-    const iv = window.setInterval(() => {
+    calInterval.current = window.setInterval(() => {
       const f = tracking.faceRef.current;
       if (f) samples.push(f.brow);
     }, 100);
-    window.setTimeout(() => {
-      window.clearInterval(iv);
+    calTimeout.current = window.setTimeout(() => {
+      clearCalTimers();
       if (samples.length >= 5) {
         detector.current.calibrate(samples);
         setCalStatus('Face calibrated. Raise your eyebrows while signing to ask a question.');
@@ -474,7 +516,7 @@ export default function Converse() {
           tone="error"
           message={`The camera is blocked. Check the browser's camera permission, or use typing instead.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
           actionLabel="Use typing instead"
-          onAction={() => setMode('type')}
+          onAction={() => switchMode('type')}
         />
       )}
       {tracking.status === 'unsupported' && (
@@ -482,7 +524,7 @@ export default function Converse() {
           tone="error"
           message="This browser cannot use a camera here. Open this page in Chrome to use the camera, or use typing instead."
           actionLabel="Use typing instead"
-          onAction={() => setMode('type')}
+          onAction={() => switchMode('type')}
         />
       )}
       {tracking.status === 'error' && (
@@ -596,7 +638,7 @@ export default function Converse() {
                 ).map(([m, label]) => (
                   <button
                     key={m}
-                    onClick={() => setSubMode(m)}
+                    onClick={() => switchSubMode(m)}
                     aria-pressed={subMode === m}
                     className={`min-h-[44px] px-4 font-bold ${subMode === m ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
                   >
@@ -644,7 +686,7 @@ export default function Converse() {
                   tone="warn"
                   message="Speech input is not supported in this browser (it needs Chrome, and an internet connection). Typing works everywhere."
                   actionLabel="Type instead"
-                  onAction={() => setMode('type')}
+                  onAction={() => switchMode('type')}
                 />
               ) : (
                 <>

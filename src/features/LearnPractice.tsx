@@ -10,6 +10,7 @@ import { useAppStore } from '../app/store';
 import signsData from '../data/signs.json';
 import { buildMotionGallery } from '../data/gallery';
 import { DtwClassifier } from '../lib/classify/motion-dtw';
+import { HoldGate, type HoldSnapshot } from '../lib/classify/hold';
 import { scoreMotion, scoreSign, type SignScore } from '../lib/classify/scoring';
 import { type PlanItem } from '../lib/avatar/animator';
 import { LETTER_POSES, WORD_POSES } from '../lib/avatar/poses';
@@ -31,7 +32,8 @@ const SIGNS = signsData as SignEntry[];
 
 /**
  * Spec 5.3 Practice: target sign on the avatar, your camera beside it, a
- * 0-100 score and per-finger feedback. Pass = score >= 80.
+ * 0-100 score and per-finger feedback. Pass = score >= 80 sustained
+ * across consecutive evaluations for ~500 ms (HoldGate).
  */
 export default function LearnPractice() {
   const { id = '' } = useParams();
@@ -39,9 +41,19 @@ export default function LearnPractice() {
   const tracking = useHandTracking();
   const [cameraOn, setCameraOn] = useState(false);
   const [score, setScore] = useState<SignScore | null>(null);
+  const [hold, setHold] = useState<HoldSnapshot>({
+    holding: false,
+    passed: false,
+    fraction: 0,
+    heldMs: 0,
+  });
   const [progress, setProgress] = useState(loadProgress);
   const [playKey, setPlayKey] = useState(0);
   const recorded = useRef(false);
+  /** A pass needs the score to STAY >= 80 across consecutive
+   *  evaluations spanning ~500 ms — a single flickered frame used to
+   *  bank a mastery pass. See lib/classify/hold.ts. */
+  const holdGate = useRef(new HoldGate(500, 80));
   const lastScoreAt = useRef(0);
   const motionBuffer = useRef<Array<{ t: number; lm: HandFrame['lm']; handedness: 'Left' | 'Right' }>>([]);
   const lastMotionAt = useRef(0);
@@ -76,6 +88,8 @@ export default function LearnPractice() {
   useEffect(() => {
     recorded.current = false;
     setScore(null);
+    holdGate.current.reset();
+    setHold({ holding: false, passed: false, fraction: 0, heldMs: 0 });
     motionBuffer.current = [];
     lastScoreAt.current = 0;
     lastMotionAt.current = 0;
@@ -92,6 +106,8 @@ export default function LearnPractice() {
     if (cameraOn) {
       tracking.stop();
       setCameraOn(false);
+      holdGate.current.reset();
+      setHold({ holding: false, passed: false, fraction: 0, heldMs: 0 });
     } else {
       setCameraOn(true);
       const live = await tracking.start();
@@ -102,12 +118,25 @@ export default function LearnPractice() {
   // Live scoring.
   useEffect(() => {
     if (!cameraOn) return;
+    /** Every evaluation feeds the hold gate: a pass is earned by
+     *  SUSTAINING >= 80, never by one lucky frame. */
+    const applyScore = (s: SignScore, now: number) => {
+      setScore(s);
+      setHold(holdGate.current.update(s.overall, now));
+    };
     return tracking.onFrame((hands) => {
       const now = performance.now();
       const hand = hands[0];
       // Landmarks present = hand detected; HandFrame.score is the
       // handedness label's confidence, not a detection score.
-      if (!hand) return;
+      if (!hand) {
+        // Hand lost: any accumulating hold dies with it.
+        const snap = holdGate.current.update(null, now);
+        setHold((prev) =>
+          prev.holding === snap.holding && prev.passed === snap.passed ? prev : snap,
+        );
+        return;
+      }
 
       if (isMotion && sign) {
         motionBuffer.current = [
@@ -124,8 +153,9 @@ export default function LearnPractice() {
           // Honest scoring: the same gate Converse applies, and the
           // score itself comes from the absolute DTW distance to this
           // sign's templates (see scoreMotion in classify/scoring.ts).
-          setScore(
+          applyScore(
             scoreMotion(pred, sign.gloss, motionClassifier.distanceTo(seq, sign.gloss)),
+            now,
           );
         }
         return;
@@ -134,17 +164,18 @@ export default function LearnPractice() {
       if (!targetVec) return;
       if (now - lastScoreAt.current < 120) return;
       lastScoreAt.current = now;
-      setScore(scoreSign(targetVec, normalize(hand.lm, hand.handedness)));
+      applyScore(scoreSign(targetVec, normalize(hand.lm, hand.handedness)), now);
     });
   }, [cameraOn, isMotion, sign, targetVec, motionClassifier, tracking]);
 
-  // Record a pass once per visit when the score reaches 80.
+  // Record a pass once per visit when a qualifying score has been HELD
+  // long enough (see HoldGate) — not on the first >= 80 frame.
   useEffect(() => {
-    if (score && score.overall >= 80 && !recorded.current) {
+    if (hold.passed && !recorded.current) {
       recorded.current = true;
       setProgress(recordPass(id));
     }
-  }, [score, id]);
+  }, [hold.passed, id]);
 
   if (!isLetter && !sign) {
     return (
@@ -225,9 +256,11 @@ export default function LearnPractice() {
               <p className="text-lg font-bold">
                 {score === null
                   ? 'Show your hand to get a score'
-                  : score.passed
-                    ? 'That is a pass (80 or more)'
-                    : 'Keep adjusting — 80 is a pass'}
+                  : hold.passed
+                    ? 'That is a pass (80 or more, held)'
+                    : hold.holding
+                      ? `Hold it right there… ${Math.round(hold.fraction * 100)}% of the hold for a pass`
+                      : 'Keep adjusting — 80 or more, held steady for a moment, is a pass'}
               </p>
               {isMotion && (
                 <p className="text-muted">
