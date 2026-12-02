@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Hand, LoaderCircle, MoveDiagonal, SunDim, TriangleAlert, VideoOff } from 'lucide-react';
 import type { HandTracking } from '../hooks/useHandTracking';
+import { coverPoint, coverTransform } from '../lib/vision/cover';
 import { HAND_CONNECTIONS } from '../lib/vision/types';
 
 interface CameraStageProps {
@@ -40,9 +41,17 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
       const canvas = canvasRef.current;
       const video = videoRef.current;
       if (!canvas || !video || video.videoWidth === 0) return;
-      if (canvas.width !== video.videoWidth) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+      // The canvas bitmap matches the stage BOX (not the stream), and
+      // landmarks are mapped through the video's object-cover transform
+      // (lib/vision/cover) using the stream's intrinsic size and the
+      // box's live size — both re-read every frame, so a renegotiated
+      // stream or a layout rotation is picked up on the next frame.
+      const boxW = canvas.clientWidth;
+      const boxH = canvas.clientHeight;
+      if (boxW === 0 || boxH === 0) return;
+      if (canvas.width !== boxW || canvas.height !== boxH) {
+        canvas.width = boxW;
+        canvas.height = boxH;
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -52,22 +61,32 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
       ctx.strokeStyle = overlay;
       ctx.fillStyle = overlay;
       ctx.lineWidth = Math.max(2, canvas.width / 320);
+      const streamW = video.videoWidth;
+      const streamH = video.videoHeight;
+      const cover = coverTransform(streamW, streamH, boxW, boxH);
+      // HandFrame landmarks are in model space (tracker converts them:
+      // x = 1 - image x, y = 1 - image y). The canvas is CSS-mirrored
+      // like the video, so the image-space point (1 - x, 1 - y) drawn
+      // through the cover mapping puts the skeleton exactly on the
+      // visible hand. Points in a cropped band land off-bitmap and are
+      // clipped by the canvas — never clamped onto an edge.
+      const toPx = (p: { x: number; y: number }) => {
+        const { bx, by } = coverPoint(cover, streamW, streamH, boxW, boxH, 1 - p.x, 1 - p.y);
+        return { px: bx * canvas.width, py: by * canvas.height };
+      };
       for (const hand of handsRef.current) {
-        // HandFrame landmarks are in model space (tracker converts them:
-        // x = 1 - image x, y = 1 - image y). The canvas is CSS-mirrored
-        // like the video, so drawing at (1 - x, 1 - y) puts the skeleton
-        // exactly on the visible hand.
         for (const [a, b] of HAND_CONNECTIONS) {
-          const pa = hand.lm[a]!;
-          const pb = hand.lm[b]!;
+          const pa = toPx(hand.lm[a]!);
+          const pb = toPx(hand.lm[b]!);
           ctx.beginPath();
-          ctx.moveTo((1 - pa.x) * canvas.width, (1 - pa.y) * canvas.height);
-          ctx.lineTo((1 - pb.x) * canvas.width, (1 - pb.y) * canvas.height);
+          ctx.moveTo(pa.px, pa.py);
+          ctx.lineTo(pb.px, pb.py);
           ctx.stroke();
         }
         for (const p of hand.lm) {
+          const { px, py } = toPx(p);
           ctx.beginPath();
-          ctx.arc((1 - p.x) * canvas.width, (1 - p.y) * canvas.height, ctx.lineWidth * 1.1, 0, Math.PI * 2);
+          ctx.arc(px, py, ctx.lineWidth * 1.1, 0, Math.PI * 2);
           ctx.fill();
         }
       }
