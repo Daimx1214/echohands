@@ -345,7 +345,7 @@ export default function Converse() {
       {tracking.status === 'denied' && (
         <StatusBanner
           tone="error"
-          message="The camera is blocked. Check the browser's camera permission, or use typing instead."
+          message={`The camera is blocked. Check the browser's camera permission, or use typing instead.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
           actionLabel="Use typing instead"
           onAction={() => setMode('type')}
         />
@@ -353,7 +353,7 @@ export default function Converse() {
       {tracking.status === 'unsupported' && (
         <StatusBanner
           tone="error"
-          message="This browser cannot use a camera here. Typing works in every browser."
+          message="This browser cannot use a camera here. Open this page in Chrome to use the camera, or use typing instead."
           actionLabel="Use typing instead"
           onAction={() => setMode('type')}
         />
@@ -361,7 +361,7 @@ export default function Converse() {
       {tracking.status === 'error' && (
         <StatusBanner
           tone="error"
-          message="The camera could not be started. Another app may be using it, or the camera may have glitched. Close other camera apps and try again, or use typing instead."
+          message={`The camera could not be started. Another app may be using it, or the camera may have glitched. Close other camera apps and try again, or use typing instead.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
           actionLabel="Try again"
           onAction={() => void toggleCamera()}
         />
@@ -369,7 +369,7 @@ export default function Converse() {
       {tracking.status === 'camera-only' && (
         <StatusBanner
           tone="warn"
-          message="Your camera is on, but hand tracking could not start, so signs will not be recognised yet. Try loading tracking again, or use typing instead."
+          message={`Your camera is on, but hand tracking could not start, so signs will not be recognised yet. Try loading tracking again, or use typing instead.${tracking.trackerError ? ` (${tracking.trackerError})` : ''}`}
           actionLabel="Try again"
           onAction={() => void tracking.retryTracking()}
         />

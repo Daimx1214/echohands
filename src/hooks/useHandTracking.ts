@@ -34,6 +34,9 @@ export interface HandTracking {
   status: CameraStatus;
   /** Non-null when the camera works but hand tracking failed to start. */
   trackerError: string | null;
+  /** Technical detail (error name + message) for stream-start failures,
+   *  shown small in the UI so a screenshot identifies the exact cause. */
+  errorDetail: string | null;
   loadProgress: number;
   handPresent: boolean;
   qualityIssue: QualityIssue;
@@ -58,6 +61,7 @@ export function useHandTracking(): HandTracking {
 
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [trackerError, setTrackerError] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState(0);
   const [handPresent, setHandPresent] = useState(false);
   const [qualityIssue, setQualityIssue] = useState<QualityIssue>(null);
@@ -94,8 +98,9 @@ export function useHandTracking(): HandTracking {
       await tracker.start(video);
       setStatus('ready');
       return true;
-    } catch {
-      setTrackerError('Hand tracking could not start on this device.');
+    } catch (err) {
+      const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      setTrackerError(`Hand tracking could not start on this device. (${detail.slice(0, 160)})`);
       setStatus('camera-only');
       return true; // the camera itself is live — only tracking failed
     }
@@ -109,6 +114,7 @@ export function useHandTracking(): HandTracking {
     handsRef.current = [];
     setHandPresent(false);
     setTrackerError(null);
+    setErrorDetail(null);
     setLoadProgress(0);
     setStatus('idle');
   }, []);
@@ -120,6 +126,7 @@ export function useHandTracking(): HandTracking {
       return false;
     }
     setStatus('loading');
+    setErrorDetail(null);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -130,6 +137,8 @@ export function useHandTracking(): HandTracking {
       });
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
+      const message = err instanceof Error ? err.message : String(err);
+      setErrorDetail(`${name || 'Error'}: ${message}`.slice(0, 160));
       setStatus(name === 'NotAllowedError' || name === 'PermissionDeniedError' ? 'denied' : 'error');
       return false;
     }
@@ -144,7 +153,10 @@ export function useHandTracking(): HandTracking {
     try {
       video.srcObject = stream;
       await video.play();
-    } catch {
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      const message = err instanceof Error ? err.message : String(err);
+      setErrorDetail(`play() ${name || 'Error'}: ${message}`.slice(0, 160));
       stream.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       setStatus('error');
@@ -192,6 +204,7 @@ export function useHandTracking(): HandTracking {
     faceRef,
     status,
     trackerError,
+    errorDetail,
     loadProgress,
     handPresent,
     qualityIssue,
