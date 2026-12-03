@@ -18,7 +18,7 @@ import { ChatThread, type ChatMessage } from '../components/ChatThread';
 import { PredictionBar } from '../components/PredictionBar';
 import { StatusBanner } from '../components/StatusBanner';
 import { TokenStrip } from '../components/TokenStrip';
-import { useHandTracking } from '../hooks/useHandTracking';
+import { cameraStartHint, useHandTracking } from '../hooks/useHandTracking';
 import { useAppStore } from '../app/store';
 import { buildMotionGallery, buildStaticGallery } from '../data/gallery';
 import { gate } from '../lib/classify/gate';
@@ -580,7 +580,7 @@ export default function Converse() {
       {tracking.status === 'error' && (
         <StatusBanner
           tone="error"
-          message={`The camera could not be started. Another app may be using it, or the camera may have glitched. Close other camera apps and try again, or use typing instead.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
+          message={`The camera could not be started. ${cameraStartHint(tracking.errorName)} You can use typing instead.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
           actionLabel="Try again"
           onAction={() => void toggleCamera()}
         />

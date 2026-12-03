@@ -5,7 +5,7 @@ import { AvatarStage } from '../components/AvatarStage';
 import { Button } from '../components/Button';
 import { CameraStage } from '../components/CameraStage';
 import { StatusBanner } from '../components/StatusBanner';
-import { useHandTracking } from '../hooks/useHandTracking';
+import { cameraStartHint, useHandTracking } from '../hooks/useHandTracking';
 import { useAppStore } from '../app/store';
 import signsData from '../data/signs.json';
 import { buildMotionGallery, wordGlossLocation } from '../data/gallery';
@@ -322,7 +322,7 @@ export default function LearnPractice() {
           {tracking.status === 'error' && (
             <StatusBanner
               tone="error"
-              message="The camera could not be started, so practice scoring cannot run. Another app may be using it. Close other camera apps and try again."
+              message={`The camera could not be started, so practice scoring cannot run. ${cameraStartHint(tracking.errorName)}`}
               actionLabel="Try again"
               onAction={() => void toggleCamera()}
             />

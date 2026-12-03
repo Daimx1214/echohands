@@ -33,6 +33,30 @@ export interface CameraDevice {
   label: string;
 }
 
+/**
+ * One truthful sentence about WHY the camera did not start, keyed on the
+ * getUserMedia error name. The old copy always said "another app may be
+ * using it" — wrong and misleading on a machine with no camera at all,
+ * where the real error is NotFoundError.
+ */
+export function cameraStartHint(errorName: string | null): string {
+  switch (errorName) {
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'No camera was found on this device.';
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return 'Another app may be using it. Close other camera apps and try again.';
+    case 'OverconstrainedError':
+    case 'ConstraintNotSatisfiedError':
+      return 'The camera did not accept the requested settings.';
+    case 'AbortError':
+      return 'The camera start was interrupted.';
+    default:
+      return 'The camera may have glitched.';
+  }
+}
+
 const CAMERA_PREF_KEY = 'echohands:camera-device';
 
 function readCameraPref(): string | null {
@@ -53,6 +77,10 @@ export interface HandTracking {
   /** Technical detail (error name + message) for stream-start failures,
    *  shown small in the UI so a screenshot identifies the exact cause. */
   errorDetail: string | null;
+  /** Just the DOMException name of the last stream-start failure, so the
+   *  UI can pick a truthful hint via cameraStartHint instead of guessing
+   *  a cause. Null when no start has failed. */
+  errorName: string | null;
   loadProgress: number;
   handPresent: boolean;
   /** True once the optional face model has loaded. Face-dependent UI
@@ -100,6 +128,7 @@ export function useHandTracking(): HandTracking {
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [trackerError, setTrackerError] = useState<string | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [errorName, setErrorName] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState(0);
   const [handPresent, setHandPresent] = useState(false);
   const [faceAvailable, setFaceAvailable] = useState(false);
@@ -203,6 +232,7 @@ export function useHandTracking(): HandTracking {
     setFaceAvailable(false);
     setTrackerError(null);
     setErrorDetail(null);
+    setErrorName(null);
     setLoadProgress(0);
     setStatus('idle');
   }, []);
@@ -215,6 +245,7 @@ export function useHandTracking(): HandTracking {
     }
     setStatus('loading');
     setErrorDetail(null);
+    setErrorName(null);
     let stream: MediaStream;
     // 640x480 ideal: faster and far more reliable on mid-range phones
     // than 720p, and plenty for hand landmarks. A remembered camera pick
@@ -246,6 +277,7 @@ export function useHandTracking(): HandTracking {
       if (stale()) return false; // stop() already reported the outcome
       const name = err instanceof DOMException ? err.name : '';
       const message = err instanceof Error ? err.message : String(err);
+      setErrorName(name || null);
       setErrorDetail(`${name || 'Error'}: ${message}`.slice(0, 160));
       setStatus(name === 'NotAllowedError' || name === 'PermissionDeniedError' ? 'denied' : 'error');
       return false;
@@ -272,6 +304,7 @@ export function useHandTracking(): HandTracking {
       if (stale()) return false;
       const name = err instanceof DOMException ? err.name : '';
       const message = err instanceof Error ? err.message : String(err);
+      setErrorName(name || null);
       setErrorDetail(`play() ${name || 'Error'}: ${message}`.slice(0, 160));
       stream.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -365,6 +398,7 @@ export function useHandTracking(): HandTracking {
     status,
     trackerError,
     errorDetail,
+    errorName,
     loadProgress,
     handPresent,
     faceAvailable,

@@ -106,7 +106,7 @@ function Layout() {
         className="sticky top-0 z-20 -mx-4 flex items-center gap-2 border-b border-line px-4 py-2 backdrop-blur-md sm:-mx-6 sm:gap-3 sm:px-6"
         style={{ backgroundColor: 'color-mix(in srgb, var(--bg) 85%, transparent)' }}
       >
-        <NavLink to="/" className="flex items-center gap-2.5" aria-label="EchoHands home">
+        <NavLink to="/" className="flex min-h-[44px] min-w-[44px] items-center gap-2.5" aria-label="EchoHands home">
           <LogoMark />
           {/* Wordmark yields below 420px: logo text + toggle + Emergency
               pill (+ the offline chip when offline) exceed the width of
@@ -181,7 +181,10 @@ function Layout() {
             <ul className="mt-3 flex flex-col gap-2">
               {FOOTER_APP_LINKS.map(({ to, label }) => (
                 <li key={to}>
-                  <NavLink to={to} className="transition-state hover:text-ink">
+                  <NavLink
+                    to={to}
+                    className="transition-state inline-flex min-h-[44px] items-center hover:text-ink"
+                  >
                     {label}
                   </NavLink>
                 </li>
@@ -192,12 +195,18 @@ function Layout() {
             <p className="font-display font-bold text-ink">Project</p>
             <ul className="mt-3 flex flex-col gap-2">
               <li>
-                <NavLink to="/about" className="transition-state hover:text-ink">
+                <NavLink
+                  to="/about"
+                  className="transition-state inline-flex min-h-[44px] items-center hover:text-ink"
+                >
                   About
                 </NavLink>
               </li>
               <li>
-                <NavLink to="/settings" className="transition-state hover:text-ink">
+                <NavLink
+                  to="/settings"
+                  className="transition-state inline-flex min-h-[44px] items-center hover:text-ink"
+                >
                   Settings
                 </NavLink>
               </li>
@@ -206,7 +215,7 @@ function Layout() {
                   href="https://github.com/Daimx1214/echohands"
                   target="_blank"
                   rel="noreferrer"
-                  className="transition-state hover:text-ink"
+                  className="transition-state inline-flex min-h-[44px] items-center hover:text-ink"
                 >
                   GitHub
                 </a>

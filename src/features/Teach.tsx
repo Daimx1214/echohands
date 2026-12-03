@@ -3,7 +3,7 @@ import { Camera, CameraOff, Download, Save, TestTube2, Trash2 } from 'lucide-rea
 import { Button } from '../components/Button';
 import { CameraStage } from '../components/CameraStage';
 import { StatusBanner } from '../components/StatusBanner';
-import { useHandTracking } from '../hooks/useHandTracking';
+import { cameraStartHint, useHandTracking } from '../hooks/useHandTracking';
 import { buildStaticGallery } from '../data/gallery';
 import { gate } from '../lib/classify/gate';
 import {
@@ -272,7 +272,7 @@ export default function Teach() {
           {tracking.status === 'error' && (
             <StatusBanner
               tone="error"
-              message={`The camera could not be started. Another app may be using it. Close other camera apps and try again.${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
+              message={`The camera could not be started. ${cameraStartHint(tracking.errorName)}${tracking.errorDetail ? ` (${tracking.errorDetail})` : ''}`}
               actionLabel="Try again"
               onAction={() => void toggleCamera()}
             />
