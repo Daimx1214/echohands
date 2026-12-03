@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Hand, LoaderCircle, MoveDiagonal, SunDim, TriangleAlert, VideoOff } from 'lucide-react';
+import { Hand, LoaderCircle, MoveDiagonal, SunDim, TriangleAlert, Video, VideoOff } from 'lucide-react';
 import type { HandTracking } from '../hooks/useHandTracking';
 import { coverPoint, coverTransform } from '../lib/vision/cover';
 import { HAND_CONNECTIONS } from '../lib/vision/types';
@@ -16,7 +16,17 @@ interface CameraStageProps {
  */
 export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { videoRef, handsRef, status, loadProgress, handPresent, qualityIssue } = tracking;
+  const {
+    videoRef,
+    handsRef,
+    status,
+    loadProgress,
+    handPresent,
+    qualityIssue,
+    cameras,
+    activeCameraId,
+    switchCamera,
+  } = tracking;
   /** Skeleton colour, read from the --overlay token ONCE per mount (and
    *  on resize) — reading getComputedStyle on every animation frame was
    *  pure waste; the token does not change between frames. */
@@ -114,7 +124,12 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
       };
     }
     if (qualityIssue === 'low-light' || qualityIssue === 'too-dark') {
-      return { icon: <SunDim aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Low light' };
+      return {
+        icon: <SunDim aria-hidden className="h-4 w-4" strokeWidth={1.75} />,
+        // A black picture on a multi-camera laptop is usually the
+        // infrared camera, not the room: point at the picker.
+        text: cameras.length > 1 ? 'Low light — black picture? Try the other camera' : 'Low light',
+      };
     }
     if (qualityIssue === 'too-far') {
       return { icon: <MoveDiagonal aria-hidden className="h-4 w-4" strokeWidth={1.75} />, text: 'Move closer' };
@@ -151,6 +166,27 @@ export function CameraStage({ tracking, showSkeleton }: CameraStageProps) {
           <p className="text-2xl font-bold">{loadProgress}%</p>
           <p className="text-sm">Loading hand tracking… the camera picture appears first</p>
         </div>
+      )}
+      {/* Camera picker: only when the machine actually has more than one
+          video device. Laptops with an infrared sign-in camera default
+          to a black picture on that device — this is the way out. */}
+      {cameras.length > 1 && (
+        <label className="absolute bottom-3 right-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-surface py-0 pl-3 pr-1 text-sm font-bold text-ink shadow-sm">
+          <Video aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span className="sr-only">Choose camera</span>
+          <select
+            aria-label="Choose camera — if the picture is black, try the other camera"
+            value={activeCameraId ?? ''}
+            onChange={(e) => void switchCamera(e.target.value)}
+            className="h-11 max-w-44 bg-transparent pr-1 outline-none"
+          >
+            {cameras.map((c) => (
+              <option key={c.deviceId} value={c.deviceId}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
     </div>
   );

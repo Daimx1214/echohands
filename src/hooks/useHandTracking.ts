@@ -28,6 +28,21 @@ export type CameraStatus =
   | 'unsupported'
   | 'error';
 
+export interface CameraDevice {
+  deviceId: string;
+  label: string;
+}
+
+const CAMERA_PREF_KEY = 'echohands:camera-device';
+
+function readCameraPref(): string | null {
+  try {
+    return localStorage.getItem(CAMERA_PREF_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export interface HandTracking {
   videoRef: React.RefObject<HTMLVideoElement>;
   handsRef: React.MutableRefObject<HandFrame[]>;
@@ -45,6 +60,16 @@ export interface HandTracking {
    *  model failed or is still loading and calibration cannot work. */
   faceAvailable: boolean;
   qualityIssue: QualityIssue;
+  /** Video input devices on this machine (populated once a stream is
+   *  live and permission lets the browser label them). More than one
+   *  entry is common on laptops with an infrared Windows Hello camera —
+   *  that camera's picture is black in normal light, so the user must be
+   *  able to pick the real webcam. */
+  cameras: CameraDevice[];
+  /** deviceId of the camera feeding the current stream, when known. */
+  activeCameraId: string | null;
+  /** Restart the stream on another camera and remember the choice. */
+  switchCamera: (deviceId: string) => Promise<void>;
   /** Resolves true when a live camera stream exists afterwards (status
    *  'ready' or 'camera-only'), false when no camera could be started. */
   start: () => Promise<boolean>;
@@ -79,6 +104,30 @@ export function useHandTracking(): HandTracking {
   const [handPresent, setHandPresent] = useState(false);
   const [faceAvailable, setFaceAvailable] = useState(false);
   const [qualityIssue, setQualityIssue] = useState<QualityIssue>(null);
+  const [cameras, setCameras] = useState<CameraDevice[]>([]);
+  const [activeCameraId, setActiveCameraId] = useState<string | null>(null);
+  /** The camera the user picked (or the stored pick from last time).
+   *  startInternal reads it; a stale id (camera unplugged since) falls
+   *  back to the default camera instead of failing the start. */
+  const preferredDeviceRef = useRef<string | null>(readCameraPref());
+
+  /** Refresh the camera list + which one is live. Labels only exist
+   *  after permission, so this runs once a stream is up. Best-effort:
+   *  any failure just leaves the picker hidden. */
+  const refreshCameras = useCallback(async (stream: MediaStream | null) => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const list = devices
+        .filter((d) => d.kind === 'videoinput')
+        .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Camera ${i + 1}` }));
+      setCameras(list);
+      const liveId = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+      if (liveId) setActiveCameraId(liveId);
+    } catch {
+      // Enumeration is a convenience, never a reason to disturb the stream.
+    }
+  }, []);
 
   const wireTracker = useCallback((tracker: MediaPipeTracker) => {
     tracker.onProgress = (pct) => setLoadProgress(pct);
@@ -167,13 +216,32 @@ export function useHandTracking(): HandTracking {
     setStatus('loading');
     setErrorDetail(null);
     let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        // 640x480 ideal: faster and far more reliable on mid-range phones
-        // than 720p, and plenty for hand landmarks.
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+    // 640x480 ideal: faster and far more reliable on mid-range phones
+    // than 720p, and plenty for hand landmarks. A remembered camera pick
+    // wins over the facingMode default; if that exact device is gone
+    // (unplugged / driver changed) the start retries once with the
+    // default instead of dying on OverconstrainedError.
+    const openStream = (deviceId: string | null) =>
+      navigator.mediaDevices.getUserMedia({
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+          : { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
+    try {
+      try {
+        stream = await openStream(preferredDeviceRef.current);
+      } catch (firstErr) {
+        if (!preferredDeviceRef.current) throw firstErr;
+        preferredDeviceRef.current = null;
+        try {
+          localStorage.removeItem(CAMERA_PREF_KEY);
+        } catch {
+          // Storage unavailable (private mode): the in-memory clear above
+          // already prevents a repeat failure this session.
+        }
+        stream = await openStream(null);
+      }
     } catch (err) {
       if (stale()) return false; // stop() already reported the outcome
       const name = err instanceof DOMException ? err.name : '';
@@ -219,8 +287,9 @@ export function useHandTracking(): HandTracking {
     }
     // The camera picture is live from here on. Model loading happens on
     // top of it and can fail without taking the picture away.
+    void refreshCameras(stream);
     return startTracking(gen);
-  }, [startTracking]);
+  }, [startTracking, refreshCameras]);
 
   const start = useCallback((): Promise<boolean> => {
     if (streamRef.current) return Promise.resolve(true);
@@ -239,6 +308,22 @@ export function useHandTracking(): HandTracking {
   const retryTracking = useCallback(async () => {
     await startTracking(startGenRef.current);
   }, [startTracking]);
+
+  const switchCamera = useCallback(
+    async (deviceId: string) => {
+      if (deviceId === activeCameraId && streamRef.current) return;
+      preferredDeviceRef.current = deviceId;
+      try {
+        localStorage.setItem(CAMERA_PREF_KEY, deviceId);
+      } catch {
+        // Private mode: the pick still applies for this session via the ref.
+      }
+      setActiveCameraId(deviceId);
+      stop();
+      await start();
+    },
+    [activeCameraId, start, stop],
+  );
 
   // Brightness + quality sampling, twice a second (not per frame).
   useEffect(() => {
@@ -284,6 +369,9 @@ export function useHandTracking(): HandTracking {
     handPresent,
     faceAvailable,
     qualityIssue,
+    cameras,
+    activeCameraId,
+    switchCamera,
     start,
     retryTracking,
     stop,
