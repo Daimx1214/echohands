@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import {
   BookOpen,
@@ -11,16 +11,22 @@ import {
 } from 'lucide-react';
 import { EmergencyButton } from './components/EmergencyButton';
 import { useAppStore } from './app/store';
-import Home from './features/Home';
-import Converse from './features/Converse';
-import LearnList from './features/LearnList';
-import LearnPractice from './features/LearnPractice';
-import Teach from './features/Teach';
-import Dictionary from './features/Dictionary';
-import Emergency from './features/Emergency';
-import Settings from './features/Settings';
-import About from './features/About';
 import NotFound from './features/NotFound';
+
+// Route-level code splitting: the first paint downloads only the shell
+// plus the requested page, not every feature at once (the single bundle
+// was ~2 MB and Vite warned about it). The service worker still
+// precaches every chunk, so offline behaviour is unchanged — the split
+// only decides WHEN each chunk is fetched on a cold cache.
+const Home = lazy(() => import('./features/Home'));
+const Converse = lazy(() => import('./features/Converse'));
+const LearnList = lazy(() => import('./features/LearnList'));
+const LearnPractice = lazy(() => import('./features/LearnPractice'));
+const Teach = lazy(() => import('./features/Teach'));
+const Dictionary = lazy(() => import('./features/Dictionary'));
+const Emergency = lazy(() => import('./features/Emergency'));
+const Settings = lazy(() => import('./features/Settings'));
+const About = lazy(() => import('./features/About'));
 
 const NAV = [
   { to: '/converse', label: 'Conversation', icon: MessagesSquare },
@@ -149,18 +155,26 @@ function Layout() {
       </header>
 
       <main className="flex-1 pt-5">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/converse" element={<Converse />} />
-          <Route path="/learn" element={<LearnList />} />
-          <Route path="/learn/:id" element={<LearnPractice />} />
-          <Route path="/teach" element={<Teach />} />
-          <Route path="/dictionary" element={<Dictionary />} />
-          <Route path="/emergency" element={<Emergency />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/about" element={<About />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <p className="flex min-h-[40vh] items-center justify-center text-lg font-bold text-muted">
+              Loading…
+            </p>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/converse" element={<Converse />} />
+            <Route path="/learn" element={<LearnList />} />
+            <Route path="/learn/:id" element={<LearnPractice />} />
+            <Route path="/teach" element={<Teach />} />
+            <Route path="/dictionary" element={<Dictionary />} />
+            <Route path="/emergency" element={<Emergency />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/about" element={<About />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <footer className="mt-12 border-t border-line pt-8 text-sm text-muted">

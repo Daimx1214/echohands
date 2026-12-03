@@ -70,6 +70,12 @@ export default function Converse() {
   const [mode, setMode] = useState<Mode>('sign');
   const [subMode, setSubMode] = useState<SignSubMode>('signs');
   const [cameraOn, setCameraOn] = useState(false);
+  /** The "face tracking not available" note used to render the moment
+   *  the camera started, and on a slow device the face model can take
+   *  well over ten seconds — the note read as a failure for the whole
+   *  wait. It now appears only if the model is STILL unavailable 12 s
+   *  after the camera started, and disappears when the model arrives. */
+  const [faceSlow, setFaceSlow] = useState(false);
   const [tokens, setTokens] = useState<string[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const stored = loadStoredMessages();
@@ -161,6 +167,15 @@ export default function Converse() {
     customGallery.current = g;
     void g.init().then(() => setCustomVersion((v) => v + 1));
   }, []);
+
+  useEffect(() => {
+    if (!cameraOn || tracking.faceAvailable) {
+      setFaceSlow(false);
+      return;
+    }
+    const id = window.setTimeout(() => setFaceSlow(true), 12000);
+    return () => window.clearTimeout(id);
+  }, [cameraOn, tracking.faceAvailable]);
   const customClassifier = useMemo(
     () => customGallery.current?.classifier() ?? new KnnClassifier([]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -654,7 +669,7 @@ export default function Converse() {
                   Calibrate question face
                 </Button>
               </div>
-              {cameraOn && !tracking.faceAvailable && (
+              {cameraOn && !tracking.faceAvailable && faceSlow && (
                 <p className="text-muted">
                   Face tracking is not available right now — the face model
                   is still loading, or it could not load on this device — so
@@ -793,7 +808,7 @@ export default function Converse() {
               type="checkbox"
               checked={speakAloud}
               onChange={(e) => setSpeakAloud(e.target.checked)}
-              className="h-6 w-6"
+              className="h-7 w-7 shrink-0"
             />
             Speak sentences aloud
           </label>

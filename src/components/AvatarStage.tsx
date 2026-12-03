@@ -215,7 +215,7 @@ export function AvatarStage({
                   setPrefs({ avatarSpeed: s });
                 }}
                 aria-pressed={speed === s}
-                className={`min-h-[48px] px-3 font-bold ${speed === s ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
+                className={`min-h-[48px] min-w-[44px] px-3 font-bold ${speed === s ? 'bg-primary text-on-primary' : 'bg-surface text-ink'}`}
               >
                 {s}×
               </button>

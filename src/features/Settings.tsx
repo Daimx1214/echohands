@@ -117,7 +117,7 @@ export default function Settings() {
           type="checkbox"
           checked={prefs.smartSentences}
           onChange={(e) => setPrefs({ smartSentences: e.target.checked })}
-          className="h-6 w-6"
+          className="h-7 w-7 shrink-0"
         />
         Smart sentences (send signed words — never video — to build smoother
         sentences; off = on-device rules only)
@@ -128,7 +128,7 @@ export default function Settings() {
           type="checkbox"
           checked={prefs.skeletonVisible}
           onChange={(e) => setPrefs({ skeletonVisible: e.target.checked })}
-          className="h-6 w-6"
+          className="h-7 w-7 shrink-0"
         />
         Show hand skeleton on the camera view
       </label>
