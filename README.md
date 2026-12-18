@@ -1,5 +1,11 @@
 # EchoHands
 
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+
+
 **A real-time sign-language communication bridge** — built for **Kiroween 2026** (Frankenstein category).
 
 A deaf user signs to the webcam and EchoHands speaks the sentence aloud. A hearing user speaks (or types), and an animated avatar signs it back. No interpreter, no special hardware, and no video ever leaves the device: all vision runs locally in the browser.
